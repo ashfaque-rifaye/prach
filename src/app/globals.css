@@ -297,3 +297,72 @@ select.field {
   .print-sheet .text-ink { color: #111 !important; }
   .print-sheet .text-brand { color: #c2185b !important; background: none; -webkit-text-fill-color: #c2185b; }
 }
+
+/* ───────────────────────── Studio (3D canvas) ───────────────────────── */
+.studio-canvas .cesium-widget,
+.studio-canvas .cesium-widget canvas,
+.studio-canvas .cesium-viewer {
+  width: 100%;
+  height: 100%;
+}
+.studio-canvas .cesium-viewer-bottom {
+  left: auto;
+  right: 12px;
+  bottom: 6px;
+  opacity: 0.75;
+}
+@media (min-width: 1024px) {
+  .studio-canvas .cesium-viewer-bottom {
+    right: 450px;
+    bottom: 76px;
+  }
+}
+.studio-canvas .cesium-credit-lightbox-overlay {
+  z-index: 60;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.studio-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+.studio-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  outline: none;
+}
+.studio-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 4px rgba(140, 108, 255, 0.35), 0 4px 12px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+.studio-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 4px rgba(140, 108, 255, 0.35), 0 4px 12px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+/* Over the bright photoreal city the glass needs a dark smoked base to stay legible. */
+.studio-root .glass {
+  background: linear-gradient(160deg, rgba(22, 24, 48, 0.82), rgba(10, 12, 28, 0.78) 55%, rgba(8, 9, 20, 0.84));
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+}
+.studio-root .glass-strong {
+  background: linear-gradient(160deg, rgba(30, 32, 62, 0.86), rgba(12, 14, 32, 0.84) 50%, rgba(8, 9, 20, 0.9));
+}

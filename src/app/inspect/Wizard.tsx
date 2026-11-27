@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Ruler, ScrollText, ScanLine, Sparkles } from "lucide-react";
 import { Glass, Logo } from "@/components/ui";
+import { decodePermit } from "@/lib/site/handoff";
 import { BLANK_PERMIT, DEMO_MEASUREMENTS, DEMO_PERMIT, demoPhotos } from "@/lib/demo";
 import { sha256 } from "@/lib/evidence";
 import { newId } from "@/lib/store";
@@ -28,7 +29,9 @@ export function Wizard() {
   const demo = params.get("demo") === "1";
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
-  const [permit, setPermit] = useState<Permit>(demo ? DEMO_PERMIT : BLANK_PERMIT);
+  // A permit handed over from the studio (QR link) wins over the demo permit.
+  const handed = useMemo(() => decodePermit(params.get("permit")), [params]);
+  const [permit, setPermit] = useState<Permit>(handed ?? (demo ? DEMO_PERMIT : BLANK_PERMIT));
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [measure, setMeasure] = useState<FieldMeasurements>(
     demo ? DEMO_MEASUREMENTS : { front: null, rear: null, side1: null, side2: null, heightM: null },

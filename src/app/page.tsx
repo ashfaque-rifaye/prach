@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { ArrowRight, Camera, FileCheck2, Layers3, PlayCircle, ScrollText, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, Camera, Globe2, FileCheck2, Layers3, PlayCircle, ScrollText, ShieldCheck, Sparkles } from "lucide-react";
 import { CountUp, Glass, Logo, Ring, fadeUp, stagger } from "@/components/ui";
 import { MemoRow } from "@/components/MemoRow";
 import { StreetShowcase } from "@/components/StreetShowcase";
@@ -57,8 +57,11 @@ export default function Home() {
               Walk around a building with your phone. Prach checks it against its permit and the state building rules, and hands you a memo that cites the exact rule each deviation breaks.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
-              <Link href="/inspect" className="btn-primary">
-                Start an inspection <ArrowRight size={18} />
+              <Link href="/studio" className="btn-primary">
+                <Globe2 size={18} /> Open the 3D studio <ArrowRight size={18} />
+              </Link>
+              <Link href="/inspect" className="btn-ghost">
+                Start an inspection
               </Link>
               <Link href="/inspect?demo=1" className="btn-ghost">
                 <PlayCircle size={18} /> Run the demo
