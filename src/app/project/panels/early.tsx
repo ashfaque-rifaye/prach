@@ -1,0 +1,309 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Compass, Crosshair, LoaderCircle, MapPin, Plane, RotateCw, Ruler, Search, Trees, Waves, X } from "lucide-react";
+import { newId } from "@/lib/store";
+import { COAST_CHENNAI, distanceToPolylineKm, nearestAerodrome, type LatLng } from "@/lib/site/geo";
+import { readSite, type OsmData } from "@/lib/site/osm";
+import { frameFromRect } from "@/lib/project/frame";
+import { PLACES, type Place } from "@/lib/project/places";
+import { refreshPlans, type Derived, type ProjectState } from "@/lib/project/project";
+import { indoreLimits } from "@/lib/project/rules";
+import { Pill, Section, Seg, Slider, Stat, sqft } from "../kit";
+import type { ViewState } from "../Project";
+
+type Update = (fn: (s: ProjectState) => ProjectState) => void;
+
+// ── 1. Pin ──
+export function PinPanel({ pin, state, busy, onPlace, onAddress, onUsePin, setPin }: { pin: LatLng | null; state: ProjectState | null; busy: boolean; onPlace: (p: Place) => void; onAddress: (at: LatLng, label: string) => void; onUsePin: () => void; setPin: (p: LatLng) => void }) {
+  const [geo, setGeo] = useState<string | null>(null);
+  return (
+    <>
+      <Section kicker="Client's address" title="Where will it be built?">
+        <AddressSearch onPick={onAddress} />
+        <div className="flex flex-wrap gap-2">
+          <button
+            className="p-btn h-9 text-[12.5px]"
+            onClick={() => {
+              setGeo("Finding you…");
+              navigator.geolocation?.getCurrentPosition(
+                (p) => {
+                  setGeo(null);
+                  setPin({ lat: p.coords.latitude, lng: p.coords.longitude });
+                },
+                () => setGeo("Location blocked. Tap the map instead."),
+                { enableHighAccuracy: true, timeout: 9000 },
+              );
+            }}
+          >
+            <Crosshair size={14} /> I&apos;m standing on the plot
+          </button>
+          {pin && (
+            <button className="p-btn p-btn-accent h-9 text-[12.5px]" onClick={onUsePin} disabled={busy}>
+              <MapPin size={14} /> Use this pin
+            </button>
+          )}
+        </div>
+        <p className="text-[12px] text-[var(--p-muted)]">{geo ?? "Or tap the exact plot on the satellite map."}</p>
+      </Section>
+
+      <Section kicker="Prototype places" title="Or open a ready project">
+        <div className="space-y-2.5">
+          {PLACES.map((p) => (
+            <button key={p.id} onClick={() => onPlace(p)} disabled={busy} className={`p-card block w-full p-4 text-left transition hover:-translate-y-0.5 ${state?.placeId === p.id ? "ring-2 ring-[var(--p-accent)]" : ""}`}>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[.1em] text-[var(--p-accent)]">{p.area}</p>
+                  <p className="mt-0.5 text-[15px] font-semibold">{p.title}</p>
+                </div>
+                <Pill tone={p.region === "indore" ? "review" : "pass"}>{p.region === "indore" ? "MP" : "TN"}</Pill>
+              </div>
+              <p className="mt-1.5 text-[12.5px] leading-snug text-[var(--p-muted)]">{p.brief}</p>
+              <p className="mt-2 text-[11.5px] font-medium text-[var(--p-ink)]">{p.route}</p>
+            </button>
+          ))}
+        </div>
+        <p className="text-[11.5px] leading-snug text-[var(--p-faint)]">Streets and neighbouring buildings are real. Plots, owners and survey numbers are samples.</p>
+      </Section>
+    </>
+  );
+}
+
+function AddressSearch({ onPick }: { onPick: (at: LatLng, label: string) => void }) {
+  const [q, setQ] = useState("");
+  const [items, setItems] = useState<{ id: string; main: string; secondary: string }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const session = useRef("");
+  useEffect(() => {
+    if (q.trim().length < 3) return;
+    const t = window.setTimeout(async () => {
+      setBusy(true);
+      if (!session.current) session.current = newId() + newId();
+      try {
+        const r = await fetch(`/api/places?${new URLSearchParams({ q, s: session.current })}`);
+        const j = await r.json();
+        setItems(j.items ?? []);
+      } catch {
+        setItems([]);
+      } finally {
+        setBusy(false);
+      }
+    }, 260);
+    return () => window.clearTimeout(t);
+  }, [q]);
+  const show = q.trim().length >= 3 && items.length > 0;
+  return (
+    <div className="relative">
+      <div className="flex h-11 items-center gap-2 rounded-2xl border border-[var(--p-line)] bg-white px-3.5 focus-within:border-[var(--p-accent)]">
+        {busy ? <LoaderCircle size={16} className="animate-spin text-[var(--p-muted)]" /> : <Search size={16} className="text-[var(--p-muted)]" />}
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Door no., street, area, city…" className="h-full w-full bg-transparent text-[14px] outline-none" />
+        {q && (
+          <button onClick={() => setQ("")} aria-label="Clear">
+            <X size={15} className="text-[var(--p-faint)]" />
+          </button>
+        )}
+      </div>
+      {show && (
+        <ul className="p-card absolute inset-x-0 top-[50px] z-30 overflow-hidden p-1.5">
+          {items.map((it) => (
+            <li key={it.id}>
+              <button
+                onClick={async () => {
+                  setQ(it.main);
+                  setItems([]);
+                  const r = await fetch(`/api/places?${new URLSearchParams({ id: it.id, s: session.current })}`);
+                  const j = await r.json();
+                  session.current = "";
+                  if (Number.isFinite(j.lat)) onPick({ lat: j.lat, lng: j.lng }, j.address ?? `${it.main}, ${it.secondary}`);
+                }}
+                className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left hover:bg-[var(--p-sunk)]"
+              >
+                <MapPin size={15} className="mt-0.5 shrink-0 text-[var(--p-accent)]" />
+                <span className="min-w-0">
+                  <span className="block truncate text-[13.5px] font-medium">{it.main}</span>
+                  <span className="block truncate text-[11.5px] text-[var(--p-muted)]">{it.secondary}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+          <li className="px-3 pb-1 pt-1 text-right text-[10px] text-[var(--p-faint)]">Search by Google</li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ── 2. Frame ──
+export function FramePanel({ state, d, update }: { state: ProjectState; d: Derived; update: Update }) {
+  const m = d.measure;
+  const [w, setW] = useState(m.widthM);
+  const [dp, setDp] = useState(m.depthM);
+  const rect = (width: number, depth: number, rot = 0) =>
+    update((s) => {
+      const corners = frameFromRect(m.centre, (m.bearing + rot + 360) % 360, width, depth);
+      return refreshPlans({ ...s, corners, confirmed: false, proposal: { ...s.proposal, plotWidthM: +width.toFixed(2), plotDepthM: +depth.toFixed(2) } });
+    });
+  return (
+    <>
+      <div className="p-card overflow-hidden">
+        <div className="bg-[var(--p-ink)] px-5 py-4 text-[#fbf8f2]">
+          <p className="text-[11px] font-semibold uppercase tracking-[.12em] opacity-70">Plot area</p>
+          <p className="mt-1 font-mono text-[34px] font-semibold leading-none tracking-tight">{Math.round(m.areaSqft).toLocaleString("en-IN")}<span className="ml-1.5 text-[15px] opacity-70">sq ft</span></p>
+          <p className="mt-2 text-[12.5px] opacity-80">
+            {m.areaM2.toFixed(1)} sq m · {m.grounds.toFixed(2)} grounds · {m.cents.toFixed(2)} cents
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-px bg-[var(--p-line)]">
+          {(
+            [
+              ["Front (road)", m.sides.front],
+              ["Right side", m.sides.right],
+              ["Rear", m.sides.rear],
+              ["Left side", m.sides.left],
+            ] as const
+          ).map(([l, v]) => (
+            <div key={l} className="bg-[var(--p-card)] px-4 py-2.5">
+              <p className="text-[11px] text-[var(--p-muted)]">{l}</p>
+              <p className="font-mono text-[15px] font-semibold">{v.toFixed(2)} m</p>
+            </div>
+          ))}
+        </div>
+      </div>
+      {m.skewM > 0.3 && <p className="rounded-xl bg-[rgba(201,138,23,.12)] px-3 py-2 text-[12px] text-[var(--p-review)]">The plot is not a true rectangle (corners up to {m.skewM.toFixed(1)} m off). The design uses the average: {m.widthM.toFixed(2)} × {m.depthM.toFixed(2)} m.</p>}
+
+      <Section kicker="Measure" title="Match the survey sketch" right={<Ruler size={16} className="text-[var(--p-muted)]" />}>
+        <p className="text-[12.5px] leading-snug text-[var(--p-muted)]">Drag the four white corners on the map onto the boundary stones, or type the dimensions from the patta / FMB sketch.</p>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-[12px] text-[var(--p-muted)]">
+            Frontage (m)
+            <input className="p-input mt-1 font-mono" type="number" step="0.1" value={+w.toFixed(2)} onChange={(e) => setW(+e.target.value)} />
+          </label>
+          <label className="text-[12px] text-[var(--p-muted)]">
+            Depth (m)
+            <input className="p-input mt-1 font-mono" type="number" step="0.1" value={+dp.toFixed(2)} onChange={(e) => setDp(+e.target.value)} />
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button className="p-btn h-9 text-[12.5px]" onClick={() => w > 3 && dp > 3 && rect(w, dp)}>
+            <Check size={14} /> Apply {(w * dp * 10.7639).toFixed(0)} sq ft
+          </button>
+          <span className="flex items-center gap-1">
+            <Compass size={14} className="text-[var(--p-muted)]" />
+            {[-5, -1, 1, 5].map((r) => (
+              <button key={r} onClick={() => rect(m.widthM, m.depthM, r)} className="h-8 rounded-full bg-[var(--p-sunk)] px-2.5 font-mono text-[11px] hover:bg-white">
+                {r > 0 ? "+" : ""}
+                {r}°
+              </button>
+            ))}
+          </span>
+        </div>
+        <p className="text-[11.5px] text-[var(--p-faint)]">Faces {Math.round(m.bearing)}° (towards the road). Frame started from the OpenStreetMap footprint{state.placeId ? " and the sample survey size" : ""}.</p>
+      </Section>
+
+      <Section kicker="Records" title="Owner and survey details">
+        <div className="space-y-2">
+          <input className="p-input" placeholder="Owner name" value={state.owner} onChange={(e) => update((s) => ({ ...s, owner: e.target.value }))} />
+          <div className="grid grid-cols-2 gap-2">
+            <input className="p-input" placeholder={state.region === "indore" ? "Khasra no." : "Survey / T.S. no."} value={state.surveyNo} onChange={(e) => update((s) => ({ ...s, surveyNo: e.target.value }))} />
+            <input className="p-input" placeholder={state.region === "indore" ? "Plot / scheme no." : "Patta no."} value={state.pattaNo} onChange={(e) => update((s) => ({ ...s, pattaNo: e.target.value }))} />
+          </div>
+          <p className="truncate text-[12px] text-[var(--p-muted)]" title={state.address}>
+            <MapPin size={12} className="mr-1 inline" />
+            {state.address}
+          </p>
+        </div>
+      </Section>
+
+      <button onClick={() => update((s) => ({ ...s, confirmed: !s.confirmed }))} className={`p-card flex w-full items-center gap-3 p-4 text-left transition ${state.confirmed ? "ring-2 ring-[var(--p-pass)]" : ""}`}>
+        <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md border-2 ${state.confirmed ? "border-[var(--p-pass)] bg-[var(--p-pass)] text-white" : "border-[var(--p-faint)]"}`}>{state.confirmed && <Check size={14} />}</span>
+        <span className="text-[13px] leading-snug">
+          <b>The customer confirms</b> this plot: {Math.round(m.areaSqft).toLocaleString("en-IN")} sq ft, {m.widthM.toFixed(2)} m × {m.depthM.toFixed(2)} m.
+        </span>
+      </button>
+    </>
+  );
+}
+
+// ── 3. Site ──
+export function SitePanel({ state, d, osm, view, setView, update }: { state: ProjectState; d: Derived; osm: OsmData | null; view: ViewState; setView: (fn: (v: ViewState) => ViewState) => void; update: Update }) {
+  const site = useMemo(() => (osm ? readSite(state.pin, osm, { widthM: state.proposal.plotWidthM, depthM: state.proposal.plotDepthM }) : null), [osm, state.pin, state.proposal.plotWidthM, state.proposal.plotDepthM]);
+  const ad = nearestAerodrome(state.pin);
+  const coastKm = state.region === "indore" ? null : distanceToPolylineKm(state.pin, COAST_CHENNAI);
+  const env = d.feas.envelope;
+  const p = state.proposal;
+  const plotM2 = p.plotWidthM * p.plotDepthM;
+  const lim = state.region === "indore" ? indoreLimits(plotM2) : null;
+  const greens = osm?.greens?.length ?? 0;
+  const trees = osm?.trees?.length ?? 0;
+  const fsiMax = lim ? lim.far : 2.0;
+  return (
+    <>
+      <Section kicker="Within 100 m" title="What surrounds the plot">
+        <div className="grid grid-cols-2 gap-2">
+          <Stat label="Street in front" value={`${p.roadWidthM.toFixed(1)} m`} sub={`${state.road?.name ?? state.road?.kind ?? "Unnamed"} · ${state.road?.source ?? "default"}`} tone={state.road?.source === "class default" ? "review" : undefined} />
+          <Stat label="Buildings" value={site ? site.skyline.count : "—"} sub={site ? `median ${site.skyline.medianM.toFixed(1)} m · tallest ${site.skyline.maxM.toFixed(0)} m` : "loading"} />
+          <Stat label="Neighbours" value={site ? `${site.sides.left.toFixed(0)}·${site.sides.right.toFixed(0)}·${site.sides.rear.toFixed(0)} m` : "—"} sub="left · right · rear height" />
+          <Stat label="Green" value={`${greens + (trees ? 1 : 0) ? greens : 0} parks`} sub={`${trees} mapped trees`} />
+          <Stat label="Airport" value={`${ad.km.toFixed(1)} km`} sub={`${ad.code}${ad.km <= 20 ? " · height NOC zone" : ""}`} tone={ad.km <= 20 ? "review" : undefined} />
+          {coastKm !== null ? <Stat label="Coast" value={coastKm < 1 ? `${Math.round(coastKm * 1000)} m` : `${coastKm.toFixed(1)} km`} sub={coastKm < 0.8 ? "near the CRZ line" : "inland of CRZ"} tone={coastKm < 0.8 ? "review" : undefined} /> : <Stat label="Zone" value="Residential" sub="Indore Development Plan 2021" />}
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-[12px] text-[var(--p-muted)]">Layer</span>
+          <Seg small value={view.layer} options={[["clay", "Model"], ["heights", "Heights"], ["figure", "Figure-ground"]]} onChange={(v) => setView((x) => ({ ...x, layer: v }))} />
+        </div>
+        <label className="flex items-center gap-2 text-[12.5px] text-[var(--p-muted)]">
+          <input type="checkbox" checked={view.existing} onChange={(e) => setView((x) => ({ ...x, existing: e.target.checked }))} /> Show the existing structure on the plot (to be demolished)
+        </label>
+      </Section>
+
+      <Section kicker="Confirm" title="Street and area">
+        <Slider label="Road width (measure at site)" value={p.roadWidthM} min={3} max={30} step={0.1} onChange={(v) => update((s) => refreshPlans({ ...s, proposal: { ...s.proposal, roadWidthM: +v.toFixed(1) } }))} />
+        {state.region === "indore" ? (
+          <div>
+            <span className="mb-1.5 block text-[12.5px] text-[var(--p-muted)]">Building type</span>
+            <Seg value={state.form} options={[["row", "Row house"], ["semi", "Semi-detached"], ["detached", "Detached"]]} onChange={(v) => update((s) => ({ ...s, form: v }))} />
+          </div>
+        ) : (
+          <div>
+            <span className="mb-1.5 block text-[12.5px] text-[var(--p-muted)]">Area class (master plan)</span>
+            <Seg value={p.areaClass} options={[["other", "Other"], ["continuous", "Continuous"], ["ews", "EWS"]]} onChange={(v) => update((s) => ({ ...s, proposal: { ...s.proposal, areaClass: v } }))} />
+          </div>
+        )}
+      </Section>
+
+      <Section kicker={state.region === "indore" ? "MP Bhumi Vikas Rules 2012" : "TN CDBR 2019"} title="What the rules allow here">
+        <div className="p-card divide-y divide-[var(--p-line)]">
+          {[
+            ["Height", `up to ${env.maxHeightM} m`],
+            ["Floors", state.region === "indore" ? `G+${Math.max(0, Math.floor((env.maxHeightM - 0.45) / 3) - 1)} by height` : `${env.maxFloors} counted floors${p.areaClass === "ews" ? "" : " (G+2 or stilt+3)"}`],
+            [state.region === "indore" ? "FAR" : "FSI", `${fsiMax.toFixed(2)} → up to ${sqft(fsiMax * plotM2)} built`],
+            ...(lim ? [["Ground coverage", `${Math.round(lim.coverage * 100)}% → ${sqft(lim.coverage * plotM2)} footprint`]] : []),
+            ["Front setback", `${env.front} m`],
+            ["Rear setback", env.rear ? `${env.rear} m` : "Nil at this height"],
+            ["Side setbacks", `${env.side1} m / ${env.side2} m`],
+          ].map(([k, v]) => (
+            <div key={k} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]">
+              <span className="text-[var(--p-muted)]">{k}</span>
+              <span className="text-right font-medium">{v}</span>
+            </div>
+          ))}
+        </div>
+        <div className="p-card flex items-start gap-3 p-4">
+          <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[rgba(224,115,74,.14)] text-[var(--p-accent)]">
+            <RotateCw size={15} />
+          </span>
+          <div className="text-[12.5px] leading-snug">
+            <p className="font-semibold">Likely route: {d.route.title}</p>
+            <p className="mt-0.5 text-[var(--p-muted)]">
+              {d.route.authority.name} · {d.route.sla}
+            </p>
+          </div>
+        </div>
+        <p className="flex items-start gap-2 text-[11.5px] leading-snug text-[var(--p-faint)]">
+          {ad.km <= 20 ? <Plane size={13} className="mt-0.5 shrink-0" /> : coastKm !== null && coastKm < 0.8 ? <Waves size={13} className="mt-0.5 shrink-0" /> : <Trees size={13} className="mt-0.5 shrink-0" />}
+          The green box in 3D is the volume you may build in. Figures from secondary copies of the rules; confirm with the authority.
+        </p>
+      </Section>
+    </>
+  );
+}

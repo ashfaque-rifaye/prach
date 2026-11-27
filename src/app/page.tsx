@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { ArrowRight, Camera, Globe2, FileCheck2, Layers3, PlayCircle, ScrollText, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, Camera, Globe2, FileCheck2, Layers3, PencilRuler, PlayCircle, ScrollText, ShieldCheck, Sparkles } from "lucide-react";
 import { CountUp, Glass, Logo, Ring, fadeUp, stagger } from "@/components/ui";
 import { MemoRow } from "@/components/MemoRow";
 import { StreetShowcase } from "@/components/StreetShowcase";
@@ -58,8 +58,11 @@ export default function Home() {
               Walk around a building with your phone. Prach checks it against its permit and the state building rules, and hands you a memo that cites the exact rule each deviation breaks.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
-              <Link href="/studio" className="btn-primary">
-                <Globe2 size={18} /> Open the 3D studio <ArrowRight size={18} />
+              <Link href="/project" className="btn-primary">
+                <PencilRuler size={18} /> Start a building project <ArrowRight size={18} />
+              </Link>
+              <Link href="/studio" className="btn-ghost">
+                <Globe2 size={18} /> 3D studio
               </Link>
               <Link href="/inspect" className="btn-ghost">
                 Start an inspection
@@ -105,6 +108,37 @@ export default function Home() {
           </Glass>
         </motion.section>
       </div>
+
+      {/* Address → permit flow */}
+      <motion.section variants={fadeUp}>
+        <Link href="/project" className="group block">
+          <Glass strong className="p-6 sm:p-8">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="eyebrow">New · from address to permit</p>
+                <h2 className="mt-3 text-[28px] font-semibold leading-tight tracking-[-0.03em] sm:text-[34px]">
+                  Pin the plot, plan the house,
+                  <span className="font-serif font-normal italic text-brand"> file for approval.</span>
+                </h2>
+                <p className="mt-3 max-w-[60ch] text-[14px] leading-relaxed text-muted">
+                  Seven steps on the client&apos;s real street: frame the plot on satellite, read 100 m around it, get floor plans that fit (or upload yours), walk through the roof-off 3D twin, see what the rules allow and what they do not, then file with GCC, CMDA or Indore&apos;s IMC and track it to the permit.
+                </p>
+              </div>
+              <span className="btn-primary w-fit">
+                <PencilRuler size={18} /> Start a project <ArrowRight size={18} className="transition group-hover:translate-x-1" />
+              </span>
+            </div>
+            <ol className="mt-6 grid grid-cols-2 gap-2 text-[12.5px] sm:grid-cols-4 lg:grid-cols-7">
+              {["Pin the address", "Frame the plot", "Read 100 m around", "Plan the building", "3D twin + 4D", "Rule check", "Submit + track"].map((t, i) => (
+                <li key={t} className="rounded-2xl bg-white/[.05] px-3 py-3 ring-1 ring-white/10">
+                  <span className="font-mono text-[11px] text-saffron">0{i + 1}</span>
+                  <span className="mt-1 block font-medium text-ink">{t}</span>
+                </li>
+              ))}
+            </ol>
+          </Glass>
+        </Link>
+      </motion.section>
 
       {/* Studio teaser */}
       <motion.section variants={fadeUp}>

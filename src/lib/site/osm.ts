@@ -24,12 +24,20 @@ export interface OsmRoad {
   widthM?: number;
 }
 
+export interface OsmGreen {
+  id: number;
+  ring: LatLng[];
+  kind: string; // park, garden, playground, pitch, grass, water, wood …
+}
+
 export interface OsmData {
   buildings: OsmBuilding[];
   roads: OsmRoad[];
+  greens?: OsmGreen[];
+  trees?: LatLng[];
 }
 
-type Way = { type: string; id: number; tags?: Record<string, string>; geometry?: { lat: number; lon: number }[] };
+type Way = { type: string; id: number; lat?: number; lon?: number; tags?: Record<string, string>; geometry?: { lat: number; lon: number }[] };
 
 const num = (s?: string) => {
   if (!s) return undefined;
@@ -40,14 +48,21 @@ const num = (s?: string) => {
 export function parseOverpass(j: { elements?: Way[] }): OsmData {
   const buildings: OsmBuilding[] = [];
   const roads: OsmRoad[] = [];
+  const greens: OsmGreen[] = [];
+  const trees: LatLng[] = [];
   for (const e of j.elements ?? []) {
-    if (e.type !== "way" || !e.geometry?.length) continue;
     const t = e.tags ?? {};
+    if (e.type === "node") {
+      if (t.natural === "tree" && e.lat !== undefined && e.lon !== undefined) trees.push({ lat: e.lat, lng: e.lon });
+      continue;
+    }
+    if (e.type !== "way" || !e.geometry?.length) continue;
     const pts = e.geometry.map((g) => ({ lat: g.lat, lng: g.lon }));
     if (t.building && pts.length >= 4) buildings.push({ id: e.id, ring: pts, kind: t.building, levels: num(t["building:levels"]), heightM: num(t.height) });
     else if (t.highway && pts.length >= 2) roads.push({ id: e.id, line: pts, kind: t.highway, name: t.name, lanes: num(t.lanes), widthM: num(t.width) });
+    else if ((t.leisure || t.landuse || t.natural) && pts.length >= 4) greens.push({ id: e.id, ring: pts, kind: t.leisure ?? t.natural ?? t.landuse });
   }
-  return { buildings, roads };
+  return { buildings, roads, greens, trees };
 }
 
 // ── local metric frame ──

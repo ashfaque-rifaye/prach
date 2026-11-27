@@ -1,0 +1,144 @@
+"use client";
+
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import type { Feasibility, Proposal } from "@/lib/site/feasibility";
+import type { LatLng } from "@/lib/site/geo";
+import type { OsmData } from "@/lib/site/osm";
+import type { FrameMeasure } from "@/lib/project/frame";
+import type { Floor, Plan, Room } from "@/lib/project/plan";
+import { TwinScene, type HoverInfo, type Pin, type ViewName } from "./twin";
+
+export interface TwinHandle {
+  view: (v: ViewName) => void;
+  flyIn: () => void;
+  dive: (level: number, roomId: string) => void;
+  snapshot: () => string | null;
+  totalMonths: () => number;
+}
+
+export interface TwinProps {
+  measure: FrameMeasure;
+  osm: OsmData | null;
+  proposal: Proposal;
+  pin: LatLng;
+  plan: Plan | null;
+  origin: { u: number; v: number };
+  focus: number | "all";
+  labels: boolean;
+  envelope: Feasibility["envelope"] | null;
+  setbacks: Feasibility["envelope"] | null;
+  existing: boolean;
+  pins: Pin[];
+  hour: number;
+  progress: number | null;
+  cutaway?: number;
+  layer?: "clay" | "heights" | "figure";
+  initialView?: ViewName | "fly";
+  onHover?: (h: HoverInfo | null) => void;
+  onPick?: (h: { room: Room; floor: Floor } | null) => void;
+  onProgressText?: (s: string) => void;
+}
+
+export const TwinCanvas = forwardRef<TwinHandle, TwinProps>(function TwinCanvas(props, ref) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const scene = useRef<TwinScene | null>(null);
+  const cbs = useRef(props);
+  useEffect(() => {
+    cbs.current = props;
+  });
+
+  useImperativeHandle(ref, () => ({
+    view: (v) => scene.current?.view(v),
+    flyIn: () => scene.current?.flyIn(),
+    dive: (l, r) => scene.current?.dive(l, r),
+    snapshot: () => scene.current?.snapshot() ?? null,
+    totalMonths: () => scene.current?.totalMonths() ?? 8,
+  }));
+
+  useEffect(() => {
+    if (!canvas.current || !layer.current) return;
+    const s = new TwinScene(canvas.current, layer.current);
+    s.onHover = (h) => cbs.current.onHover?.(h);
+    s.onPick = (h) => cbs.current.onPick?.(h);
+    scene.current = s;
+    return () => {
+      s.dispose();
+      scene.current = null;
+    };
+  }, []);
+
+  const { measure, osm, proposal, pin, plan, origin, focus, labels, envelope, setbacks, existing, pins, hour, progress, initialView } = props;
+
+  // context (street, neighbours, plot)
+  const ctxKey = osm ? `${osm.buildings.length}-${measure.centre.lat.toFixed(6)}-${measure.centre.lng.toFixed(6)}-${measure.bearing.toFixed(2)}-${proposal.plotWidthM}-${proposal.plotDepthM}` : "none";
+  useEffect(() => {
+    const s = scene.current;
+    if (!s || !osm) return;
+    s.setContext(measure, osm, proposal, pin);
+    if (initialView === "fly") s.flyIn();
+    else s.view(initialView ?? "aerial", 2.2);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ctxKey]);
+
+  const planKey = plan ? JSON.stringify([plan.id, plan.w, plan.d, plan.floors.map((f) => f.rooms.map((r) => [r.x, r.y, r.w, r.d, r.kind]))]) : "none";
+  const propKey = `${proposal.floorHeightM}-${proposal.stilt}-${origin.u}-${origin.v}`;
+  useEffect(() => {
+    const s = scene.current;
+    if (!s) return;
+    s.setBuilding(plan, proposal, origin);
+    s.setFocus(focus, labels);
+    s.setIssues(pins);
+    s.setPinsFloor(focus);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planKey, propKey, ctxKey]);
+
+  useEffect(() => {
+    scene.current?.setFocus(focus, labels);
+    scene.current?.setPinsFloor(focus);
+  }, [focus, labels]);
+
+  useEffect(() => {
+    const s = scene.current;
+    if (!s) return;
+    s.clearOverlay();
+    if (envelope) s.showEnvelope(envelope, proposal);
+    if (setbacks) s.showSetbacks(proposal, setbacks);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(envelope), JSON.stringify(setbacks), JSON.stringify(proposal.setbacks), proposal.plotWidthM, proposal.plotDepthM, ctxKey]);
+
+  useEffect(() => {
+    scene.current?.setExistingVisible(existing);
+  }, [existing, ctxKey]);
+
+  const pinKey = JSON.stringify(pins.map((p) => [p.id, p.x, p.y, p.floor, p.status]));
+  useEffect(() => {
+    scene.current?.setIssues(pins);
+    scene.current?.setPinsFloor(focus);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pinKey]);
+
+  useEffect(() => {
+    scene.current?.setCutaway(props.cutaway ?? 1);
+  }, [props.cutaway, planKey, focus]);
+
+  useEffect(() => {
+    scene.current?.setLayer(props.layer ?? "clay");
+  }, [props.layer, ctxKey]);
+
+  useEffect(() => {
+    scene.current?.setSun(hour);
+  }, [hour, ctxKey]);
+
+  useEffect(() => {
+    const t = scene.current?.setProgress(progress);
+    if (t) cbs.current.onProgressText?.(t);
+  }, [progress, planKey]);
+
+  return (
+    <div className="absolute inset-0">
+      <canvas ref={canvas} className="absolute inset-0 h-full w-full touch-none" />
+      <div ref={layer} className="pointer-events-none absolute inset-0 [&_.twin-pin]:pointer-events-auto" />
+    </div>
+  );
+});

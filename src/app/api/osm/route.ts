@@ -8,7 +8,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const MIRRORS = ["https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
 export const maxDuration = 60;
-const RADIUS_M = 140;
+const RADIUS_M = 160;
 const cache = new Map<string, { at: number; body: string }>();
 const TTL = 6 * 3600_000;
 const hits = new Map<string, number[]>();
@@ -31,7 +31,8 @@ export async function GET(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   if (limited(ip)) return NextResponse.json({ error: "Too many site reads, wait a minute" }, { status: 429 });
 
-  const q = `[out:json][timeout:14];(way["building"](around:${RADIUS_M},${lat},${lng});way["highway"](around:${RADIUS_M},${lat},${lng}););out tags geom;`;
+  const A = `(around:${RADIUS_M},${lat},${lng})`;
+  const q = `[out:json][timeout:14];(way["building"]${A};way["highway"]${A};way["leisure"~"park|garden|playground|pitch"]${A};way["landuse"~"grass|recreation_ground|village_green|forest|meadow"]${A};way["natural"~"water|wood|scrub"]${A};node["natural"="tree"]${A};);out tags geom;`;
   for (const url of MIRRORS) {
     try {
       const r = await fetch(url, {

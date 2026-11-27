@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
-import { Box, FileStack, House, ScanLine, Scale } from "lucide-react";
+import { Box, FileStack, House, PencilRuler, ScanLine, Scale } from "lucide-react";
 
 const TABS = [
   { href: "/", label: "Home", icon: House },
+  { href: "/project", label: "Project", icon: PencilRuler },
   { href: "/studio", label: "Studio", icon: Box },
   { href: "/inspect", label: "Inspect", icon: ScanLine },
   { href: "/memos", label: "Memos", icon: FileStack },
@@ -17,7 +18,7 @@ export function TabBar() {
   const path = usePathname();
   // The studio is a full-screen canvas with its own navigation.
   const active = TABS.findLast((t) => (t.href === "/" ? path === "/" : path.startsWith(t.href)) || (t.href === "/memos" && path.startsWith("/memo/")));
-  if (path.startsWith("/studio")) return null;
+  if (path.startsWith("/studio") || path.startsWith("/project")) return null;
   return (
     <nav className="no-print fixed inset-x-0 bottom-0 z-50 flex justify-center px-4 pb-[max(14px,env(safe-area-inset-bottom))]">
       <div className="glass glass-strong glass-pill flex items-center gap-1 p-1.5">

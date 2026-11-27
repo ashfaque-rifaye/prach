@@ -1,0 +1,1193 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import type { Feasibility, Proposal } from "@/lib/site/feasibility";
+import type { LatLng } from "@/lib/site/geo";
+import { buildingHeight, roadWidth, type OsmData } from "@/lib/site/osm";
+import { latLngToUV, type FrameMeasure } from "@/lib/project/frame";
+import type { Floor, Plan, Room, RoomKind, Seg } from "@/lib/project/plan";
+import { sunPosition } from "@/lib/project/sun";
+
+/**
+ * The project twin: the proposed building on its real plot, inside a 100 m
+ * model of the street. Roof off, floor by floor, like an architect's model.
+ *
+ * World frame (metres): the plot is centred on the origin, -Z points to the
+ * road, +X is the plot's left boundary as seen from the road, +Y is up.
+ */
+
+export const PLINTH = 0.45;
+export const STILT_H = 2.4;
+const SLAB = 0.15;
+const WALL_EXT = 0.2;
+const WALL_INT = 0.1;
+
+const COL = {
+  bg: 0xefe9df,
+  ground: 0xe9e2d6,
+  plot: 0xe1d8c7,
+  road: 0xaaa193,
+  roadEdge: 0xd4ccbf,
+  capN: 0xfffcf6,
+  sideN: 0xe8e0d2,
+  green: 0xc2d4a4,
+  water: 0xb3cfdc,
+  crown: 0x8fb174,
+  crown2: 0x7aa363,
+  trunk: 0x8a6a4f,
+  wall: 0xfbf8f2,
+  wallEdge: 0xe6ddcf,
+  slab: 0xefe8dc,
+  accent: 0xe0734a,
+  pass: 0x2f9e6f,
+  fail: 0xe0445a,
+  review: 0xe3a32b,
+  glass: 0xa9d2e6,
+  envelope: 0x2f9e6f,
+};
+
+const FLOOR_COL: Record<RoomKind, number> = {
+  living: 0xdcc6a6,
+  dining: 0xdcc6a6,
+  kitchen: 0xe8e4dc,
+  bedroom: 0xc99a6b,
+  toilet: 0xd3e0e4,
+  stair: 0xd8d0c2,
+  passage: 0xe4dccd,
+  foyer: 0xe4dccd,
+  parking: 0xcbc6bd,
+  courtyard: 0xc9bc9f,
+  utility: 0xdcd7cf,
+  pooja: 0xead5a6,
+  shop: 0xd9cfbf,
+  terrace: 0xe3dbcd,
+};
+
+const matCache = new Map<string, THREE.MeshStandardMaterial>();
+function mat(color: number, opts: Partial<THREE.MeshStandardMaterialParameters> = {}) {
+  const key = `${color}-${JSON.stringify(opts)}`;
+  let m = matCache.get(key);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, ...opts });
+    matCache.set(key, m);
+  }
+  return m;
+}
+
+function box(w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, shadow = true) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  mesh.position.set(x, y + h / 2, z);
+  mesh.castShadow = shadow;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export interface Pin {
+  id: string;
+  n: number;
+  status: "pass" | "fail" | "review";
+  title: string;
+  /** Building metres (x from left wall, y from front wall) or plot metres when `plot` is set. */
+  x: number;
+  y: number;
+  floor: number; // -1 = site level
+  plot?: boolean;
+}
+
+export type ViewName = "aerial" | "top" | "front" | "rear" | "left" | "right" | "street" | "context";
+
+export interface HoverInfo {
+  room: Room;
+  floor: Floor;
+  screen: { x: number; y: number };
+}
+
+interface FloorParts {
+  floor: Floor;
+  group: THREE.Group;
+  structure: THREE.Group;
+  walls: THREE.Group;
+  interior: THREE.Group;
+  hits: THREE.Mesh[];
+  labels: CSS2DObject[];
+  base: number;
+  height: number;
+}
+
+export class TwinScene {
+  renderer: THREE.WebGLRenderer;
+  labels: CSS2DRenderer;
+  scene = new THREE.Scene();
+  camera: THREE.PerspectiveCamera;
+  controls: OrbitControls;
+  sun: THREE.DirectionalLight;
+  private world = new THREE.Group();
+  private plotG = new THREE.Group();
+  private house = new THREE.Group();
+  private overlay = new THREE.Group();
+  private pinG = new THREE.Group();
+  private existing: THREE.Object3D | null = null;
+  private floors: FloorParts[] = [];
+  private plinth: THREE.Object3D | null = null;
+  private scaffold = new THREE.Group();
+  private W = 10;
+  private D = 20;
+  private origin = { u: 0, v: 0 };
+  private measure: FrameMeasure | null = null;
+  private raf = 0;
+  private ro: ResizeObserver;
+  private ray = new THREE.Raycaster();
+  private mouse = new THREE.Vector2(-9, -9);
+  private hovered: THREE.Mesh | null = null;
+  private glide: { from: THREE.Vector3; to: THREE.Vector3; lf: THREE.Vector3; lt: THREE.Vector3; t0: number; dur: number } | null = null;
+  private focus: number | "all" = "all";
+  private cut = 1;
+  private neighbours: { mesh: THREE.Mesh; h: number }[] = [];
+  private layer: "clay" | "heights" | "figure" = "clay";
+  private showLabels = true;
+  private at: LatLng | null = null;
+  private bearing = 0;
+  private hour = 15;
+  onHover: (h: HoverInfo | null) => void = () => {};
+  onPick: (h: { room: Room; floor: Floor } | null) => void = () => {};
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private labelLayer: HTMLElement,
+  ) {
+    const r = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = 1.05;
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer = r;
+    this.labels = new CSS2DRenderer({ element: labelLayer });
+
+    this.scene.background = new THREE.Color(COL.bg);
+    this.scene.fog = new THREE.Fog(COL.bg, 140, 260);
+    const pm = new THREE.PMREMGenerator(r);
+    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.55;
+    pm.dispose();
+    this.scene.add(new THREE.HemisphereLight(0xfff8ee, 0xcdbfa8, 0.9));
+    const sun = new THREE.DirectionalLight(0xfff1dc, 2.3);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(4096, 4096);
+    const sc = sun.shadow.camera;
+    sc.left = sc.bottom = -70;
+    sc.right = sc.top = 70;
+    sc.near = 1;
+    sc.far = 400;
+    sun.shadow.bias = -0.0003;
+    sun.shadow.normalBias = 0.02;
+    this.sun = sun;
+    this.scene.add(sun, sun.target);
+
+    this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 1200);
+    this.camera.position.set(30, 40, -50);
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.08;
+    this.controls.maxPolarAngle = Math.PI * 0.495;
+    this.controls.minDistance = 1;
+    this.controls.maxDistance = 320;
+    this.controls.addEventListener("start", () => (this.glide = null));
+
+    this.scene.add(this.world, this.plotG, this.house, this.overlay, this.pinG, this.scaffold);
+
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(canvas.parentElement ?? canvas);
+    this.resize();
+    canvas.addEventListener("pointermove", this.onMove);
+    canvas.addEventListener("pointerleave", this.onLeave);
+    canvas.addEventListener("click", this.onClick);
+    const loop = () => {
+      this.raf = requestAnimationFrame(loop);
+      this.tick();
+    };
+    loop();
+  }
+
+  // ── frame helpers ──
+  /** Plot metres → world. */
+  P(u: number, v: number, y = 0) {
+    return new THREE.Vector3(this.W / 2 - u, y, v - this.D / 2);
+  }
+  /** Building metres → world. */
+  B(x: number, y: number, h = 0) {
+    return this.P(this.origin.u + x, this.origin.v + y, h);
+  }
+
+  private resize() {
+    const el = this.canvas.parentElement ?? this.canvas;
+    const w = el.clientWidth || 800,
+      h = el.clientHeight || 600;
+    this.renderer.setSize(w, h, false);
+    this.labels.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private onMove = (e: PointerEvent) => {
+    const r = this.canvas.getBoundingClientRect();
+    this.mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.hoverAt(e.clientX - r.left, e.clientY - r.top);
+  };
+  private onLeave = () => {
+    this.mouse.set(-9, -9);
+    this.setHovered(null);
+    this.onHover(null);
+  };
+  private onClick = () => {
+    if (this.hovered) {
+      const { room, floor } = this.hovered.userData as { room: Room; floor: Floor };
+      this.onPick({ room, floor });
+    }
+  };
+
+  private activeHits() {
+    return this.floors.filter((f) => f.group.visible && (this.focus === "all" ? true : f.floor.level === this.focus)).flatMap((f) => f.hits);
+  }
+
+  private hoverAt(sx: number, sy: number) {
+    this.ray.setFromCamera(this.mouse, this.camera);
+    const hits = this.focus === "all" ? [] : this.ray.intersectObjects(this.activeHits(), false);
+    const m = (hits[0]?.object as THREE.Mesh) ?? null;
+    this.setHovered(m);
+    if (m) {
+      const { room, floor } = m.userData as { room: Room; floor: Floor };
+      this.onHover({ room, floor, screen: { x: sx, y: sy } });
+    } else this.onHover(null);
+  }
+
+  private setHovered(m: THREE.Mesh | null) {
+    if (this.hovered === m) return;
+    if (this.hovered) {
+      const mm = this.hovered.material as THREE.MeshBasicMaterial;
+      mm.opacity = 0;
+    }
+    this.hovered = m;
+    if (m) {
+      const mm = m.material as THREE.MeshBasicMaterial;
+      mm.opacity = 0.28;
+    }
+    this.canvas.style.cursor = m ? "pointer" : "";
+  }
+
+  private tick() {
+    if (this.glide) {
+      const g = this.glide;
+      const t = Math.min(1, (performance.now() - g.t0) / 1000 / g.dur);
+      const k = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      this.camera.position.lerpVectors(g.from, g.to, k);
+      this.controls.target.lerpVectors(g.lf, g.lt, k);
+      if (t >= 1) this.glide = null;
+    }
+    this.controls.update();
+    // pulse pins
+    const t = performance.now() / 1000;
+    this.pinG.children.forEach((c, i) => {
+      const s = 1 + 0.12 * Math.sin(t * 3 + i);
+      c.scale.setScalar(s);
+    });
+    this.renderer.render(this.scene, this.camera);
+    this.labels.render(this.scene, this.camera);
+  }
+
+  // ── context: the street around the plot ──
+  setContext(measure: FrameMeasure, osm: OsmData, proposal: Proposal, at: LatLng) {
+    this.measure = measure;
+    this.at = at;
+    this.bearing = measure.bearing;
+    this.W = proposal.plotWidthM;
+    this.D = proposal.plotDepthM;
+    this.clearGroup(this.world);
+    this.clearGroup(this.plotG);
+    this.existing = null;
+    this.neighbours = [];
+    const uv = (p: LatLng) => {
+      const q = latLngToUV(measure, p);
+      // rescale from the framed plot (irregular) to the proposal's rectangle
+      return { u: q.u, v: q.v };
+    };
+
+    // ground
+    const g = new THREE.Mesh(new THREE.CircleGeometry(190, 72), mat(COL.ground, { roughness: 1 }));
+    g.rotation.x = -Math.PI / 2;
+    g.receiveShadow = true;
+    this.world.add(g);
+
+    // greens and water
+    for (const gr of osm.greens ?? []) {
+      const pts = gr.ring.map((p) => {
+        const q = uv(p);
+        return this.P(q.u, q.v);
+      });
+      if (pts.some((p) => Math.hypot(p.x, p.z) > 180)) continue;
+      const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, -p.z)));
+      const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat(/water/.test(gr.kind) ? COL.water : COL.green, { roughness: 1 }));
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = 0.02;
+      mesh.receiveShadow = true;
+      this.world.add(mesh);
+    }
+
+    // roads
+    const roadGeoms: THREE.BufferGeometry[] = [];
+    const edgeGeoms: THREE.BufferGeometry[] = [];
+    let near: { name?: string; kind: string; w: number; d: number; pos: THREE.Vector3 } | null = null;
+    for (const r of osm.roads) {
+      if (["footway", "path", "steps", "cycleway", "pedestrian", "corridor", "elevator", "construction", "proposed"].includes(r.kind)) continue;
+      const w = roadWidth(r).m;
+      const pts = r.line.map((p) => {
+        const q = uv(p);
+        return this.P(q.u, q.v);
+      });
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i],
+          b = pts[i + 1];
+        const len = a.distanceTo(b);
+        if (len < 0.05 || Math.hypot(a.x, a.z) > 200) continue;
+        const ang = Math.atan2(b.x - a.x, b.z - a.z);
+        const mk = (width: number, y: number, list: THREE.BufferGeometry[]) => {
+          const pg = new THREE.PlaneGeometry(width, len);
+          pg.rotateX(-Math.PI / 2);
+          pg.rotateY(ang);
+          pg.translate((a.x + b.x) / 2, y, (a.z + b.z) / 2);
+          list.push(pg);
+          const cg = new THREE.CircleGeometry(width / 2, 16);
+          cg.rotateX(-Math.PI / 2);
+          cg.translate(b.x, y, b.z);
+          list.push(cg);
+        };
+        mk(w + 2.2, 0.03, edgeGeoms);
+        mk(w, 0.05, roadGeoms);
+        const mid = new THREE.Vector3((a.x + b.x) / 2, 0, (a.z + b.z) / 2);
+        const dd = mid.length();
+        if (!near || dd < near.d) near = { name: r.name, kind: r.kind, w, d: dd, pos: mid };
+      }
+    }
+    if (roadGeoms.length) {
+      const rm = new THREE.Mesh(mergeGeometries(roadGeoms), mat(COL.road, { roughness: 0.95 }));
+      rm.receiveShadow = true;
+      const em = new THREE.Mesh(mergeGeometries(edgeGeoms), mat(COL.roadEdge, { roughness: 1 }));
+      em.receiveShadow = true;
+      this.world.add(em, rm);
+    }
+    if (near) {
+      const n = near as { name?: string; kind: string; w: number; d: number; pos: THREE.Vector3 };
+      const el = document.createElement("div");
+      el.className = "twin-tag twin-tag-road";
+      el.textContent = `${n.name ? `${n.name} · ` : ""}${n.w.toFixed(1)} m road`;
+      const o = new CSS2DObject(el);
+      o.position.copy(n.pos).setY(0.4);
+      this.world.add(o);
+    }
+
+    // neighbours
+    const capM = mat(COL.capN, { roughness: 0.9 });
+    const sideM = mat(COL.sideN, { roughness: 0.92 });
+    for (const b of osm.buildings) {
+      const pts2 = b.ring.map((p) => {
+        const q = uv(p);
+        return this.P(q.u, q.v);
+      });
+      const c = pts2.reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(1 / pts2.length);
+      if (Math.hypot(c.x, c.z) > 175) continue;
+      let area = 0;
+      for (let i = 0, j = pts2.length - 1; i < pts2.length; j = i++) area += (pts2[j].x + pts2[i].x) * (pts2[j].z - pts2[i].z);
+      area = Math.abs(area / 2);
+      const h = buildingHeight(b, area).m;
+      const shape = new THREE.Shape(pts2.map((p) => new THREE.Vector2(p.x, -p.z)));
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2);
+      const onPlot = Math.abs(c.x) < this.W / 2 && Math.abs(c.z) < this.D / 2;
+      const mesh = new THREE.Mesh(geo, onPlot ? new THREE.MeshStandardMaterial({ color: 0xc9b8a0, transparent: true, opacity: 0.35, depthWrite: false }) : [capM, sideM]);
+      mesh.castShadow = !onPlot;
+      mesh.receiveShadow = true;
+      if (!onPlot) this.neighbours.push({ mesh, h });
+      if (onPlot) {
+        this.existing = mesh;
+        mesh.visible = false;
+        mesh.userData.existing = true;
+      }
+      this.world.add(mesh);
+    }
+
+    // trees: OSM trees, then a few in greens and along streets
+    const R = rng(Math.round(at.lat * 1e5) ^ Math.round(at.lng * 1e5));
+    const spots: THREE.Vector3[] = [];
+    for (const t of osm.trees ?? []) {
+      const q = uv(t);
+      spots.push(this.P(q.u, q.v));
+    }
+    for (const gr of osm.greens ?? []) {
+      if (/water/.test(gr.kind)) continue;
+      const pts = gr.ring.map((p) => {
+        const q = uv(p);
+        return this.P(q.u, q.v);
+      });
+      const xs = pts.map((p) => p.x),
+        zs = pts.map((p) => p.z);
+      const x0 = Math.min(...xs),
+        x1 = Math.max(...xs),
+        z0 = Math.min(...zs),
+        z1 = Math.max(...zs);
+      const n = Math.min(40, Math.round(((x1 - x0) * (z1 - z0)) / 60));
+      for (let i = 0; i < n; i++) {
+        const p = new THREE.Vector3(x0 + R() * (x1 - x0), 0, z0 + R() * (z1 - z0));
+        if (insideXZ(p, pts)) spots.push(p);
+      }
+    }
+    for (const r of osm.roads) {
+      if (!["residential", "tertiary", "secondary", "unclassified", "living_street"].includes(r.kind)) continue;
+      const w = roadWidth(r).m;
+      const pts = r.line.map((p) => {
+        const q = uv(p);
+        return this.P(q.u, q.v);
+      });
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i],
+          b = pts[i + 1];
+        const len = a.distanceTo(b);
+        const dir = b.clone().sub(a).normalize();
+        const nrm = new THREE.Vector3(dir.z, 0, -dir.x);
+        for (let s = 6; s < len; s += 11) {
+          if (R() < 0.45) continue;
+          const side = R() < 0.5 ? 1 : -1;
+          const p = a.clone().addScaledVector(dir, s).addScaledVector(nrm, side * (w / 2 + 1.4));
+          if (Math.abs(p.x) < this.W / 2 + 1 && Math.abs(p.z) < this.D / 2 + 1) continue;
+          spots.push(p);
+        }
+      }
+    }
+    const crownG = new THREE.IcosahedronGeometry(1, 1);
+    const trunkG = new THREE.CylinderGeometry(0.12, 0.17, 1, 6);
+    const crowns = new THREE.InstancedMesh(crownG, mat(COL.crown, { roughness: 0.9, flatShading: true }), spots.length);
+    const trunks = new THREE.InstancedMesh(trunkG, mat(COL.trunk), spots.length);
+    const m4 = new THREE.Matrix4();
+    const colA = new THREE.Color(COL.crown),
+      colB = new THREE.Color(COL.crown2);
+    spots.forEach((p, i) => {
+      const s = 1.6 + R() * 1.6;
+      m4.compose(new THREE.Vector3(p.x, 1.6 + s * 0.9, p.z), new THREE.Quaternion(), new THREE.Vector3(s, s * 0.9, s));
+      crowns.setMatrixAt(i, m4);
+      crowns.setColorAt(i, R() < 0.5 ? colA : colB);
+      m4.compose(new THREE.Vector3(p.x, 0.9, p.z), new THREE.Quaternion(), new THREE.Vector3(1, 1.8 + s * 0.3, 1));
+      trunks.setMatrixAt(i, m4);
+    });
+    crowns.castShadow = true;
+    trunks.castShadow = true;
+    this.world.add(crowns, trunks);
+
+    this.drawPlot(proposal);
+    this.setSun(this.hour);
+    this.setLayer(this.layer);
+  }
+
+  /** Map layers for the neighbourhood: clay model, heights ramp, or figure-ground. */
+  setLayer(layer: "clay" | "heights" | "figure") {
+    this.layer = layer;
+    const capM = mat(COL.capN, { roughness: 0.9 });
+    const sideM = mat(COL.sideN, { roughness: 0.92 });
+    const ramp = [0xf3e3c3, 0xf0c48c, 0xe79a5f, 0xd86b45, 0xb54a3a];
+    for (const n of this.neighbours) {
+      if (layer === "clay") n.mesh.material = [capM, sideM];
+      else if (layer === "figure") n.mesh.material = mat(0x2a2723, { roughness: 1 });
+      else {
+        const i = Math.min(ramp.length - 1, Math.floor(n.h / 4));
+        n.mesh.material = mat(ramp[i], { roughness: 0.9 });
+      }
+    }
+    (this.scene.background as THREE.Color).set(layer === "figure" ? 0xfbf8f2 : COL.bg);
+  }
+
+  /** Lower the walls of the open floor (1 = full height). */
+  setCutaway(k: number) {
+    this.cut = k;
+    for (const fp of this.floors) {
+      if (fp.floor.use === "terrace") continue;
+      const kk = this.focus !== "all" && fp.floor.level === this.focus ? k : 1;
+      fp.walls.scale.y = kk;
+      fp.walls.position.y = fp.base * (1 - kk);
+    }
+  }
+
+  /** The plot itself: ground, boundary wall with a gate, survey pegs. */
+  drawPlot(p: Proposal) {
+    this.clearGroup(this.plotG);
+    this.W = p.plotWidthM;
+    this.D = p.plotDepthM;
+    const W = this.W,
+      D = this.D;
+    const pad = new THREE.Mesh(new THREE.PlaneGeometry(W, D), mat(COL.plot, { roughness: 1 }));
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.y = 0.06;
+    pad.receiveShadow = true;
+    this.plotG.add(pad);
+    // compound wall, 1.2 m, with a 3 m gate on the road side
+    const wm = mat(0xf1ebe1);
+    const t = 0.15,
+      h = 1.2;
+    const gate = Math.min(3, W * 0.4);
+    const gx = W * 0.62;
+    this.plotG.add(box(t, h, D, wm, this.P(0, D / 2).x - t / 2, 0, 0));
+    this.plotG.add(box(t, h, D, wm, this.P(W, D / 2).x + t / 2, 0, 0));
+    this.plotG.add(box(W, h, t, wm, 0, 0, this.P(0, D).z + t / 2));
+    const fa = gx - gate / 2;
+    this.plotG.add(box(fa, h, t, wm, this.P(fa / 2, 0).x, 0, this.P(0, 0).z - t / 2));
+    const fb = W - gx - gate / 2;
+    if (fb > 0.2) this.plotG.add(box(fb, h, t, wm, this.P(W - fb / 2, 0).x, 0, this.P(0, 0).z - t / 2));
+    // gate leaves
+    const gm = mat(0x5b5f68, { metalness: 0.4, roughness: 0.5 });
+    this.plotG.add(box(gate / 2 - 0.05, 1.1, 0.05, gm, this.P(gx - gate / 4, 0).x, 0, this.P(0, 0).z - 0.6));
+    // boundary line glow
+    const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([this.P(0, 0, 0.09), this.P(W, 0, 0.09), this.P(W, D, 0.09), this.P(0, D, 0.09)]), new THREE.LineBasicMaterial({ color: COL.accent }));
+    this.plotG.add(line);
+  }
+
+  /** The allowed envelope: setbacks on the ground, height cap as a glass box. */
+  showEnvelope(env: Feasibility["envelope"] | null, p: Proposal) {
+    this.clearGroup(this.overlay);
+    if (!env) return;
+    const u0 = env.side1,
+      u1 = p.plotWidthM - env.side2,
+      v0 = env.front,
+      v1 = p.plotDepthM - env.rear;
+    const H = Math.min(env.maxHeightM, 40);
+    const w = u1 - u0,
+      d = v1 - v0;
+    const c = this.P((u0 + u1) / 2, (v0 + v1) / 2, H / 2);
+    const g = new THREE.BoxGeometry(w, H, d);
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: COL.envelope, transparent: true, opacity: 0.1, depthWrite: false }));
+    m.position.copy(c);
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: COL.envelope }));
+    e.position.copy(c);
+    this.overlay.add(m, e);
+    const el = document.createElement("div");
+    el.className = "twin-tag twin-tag-env";
+    el.textContent = `Allowed: ${H.toFixed(1)} m high · ${w.toFixed(1)} × ${d.toFixed(1)} m`;
+    const o = new CSS2DObject(el);
+    o.position.copy(this.P((u0 + u1) / 2, v0, H + 0.6));
+    this.overlay.add(o);
+  }
+
+  setExistingVisible(v: boolean) {
+    if (this.existing) this.existing.visible = v;
+  }
+
+  /** Setback strips: green when the design leaves enough, rose when it does not. */
+  showSetbacks(p: Proposal, env: Feasibility["envelope"]) {
+    const W = p.plotWidthM,
+      D = p.plotDepthM;
+    const strip = (u0: number, v0: number, u1: number, v1: number, ok: boolean, label: string) => {
+      if (u1 - u0 < 0.05 || v1 - v0 < 0.05) return;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(u1 - u0, v1 - v0), new THREE.MeshBasicMaterial({ color: ok ? COL.pass : COL.fail, transparent: true, opacity: ok ? 0.18 : 0.42, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.copy(this.P((u0 + u1) / 2, (v0 + v1) / 2, 0.1));
+      this.overlay.add(m);
+      const el = document.createElement("div");
+      el.className = `twin-tag ${ok ? "twin-tag-ok" : "twin-tag-bad"}`;
+      el.textContent = label;
+      const o = new CSS2DObject(el);
+      o.position.copy(this.P((u0 + u1) / 2, (v0 + v1) / 2, 0.3));
+      this.overlay.add(o);
+    };
+    const s = p.setbacks;
+    strip(0, 0, W, s.front, s.front + 1e-6 >= env.front, `Front ${s.front.toFixed(1)} m${s.front + 1e-6 >= env.front ? "" : ` · needs ${env.front}`}`);
+    strip(0, D - s.rear, W, D, s.rear + 1e-6 >= env.rear, `Rear ${s.rear.toFixed(1)} m${s.rear + 1e-6 >= env.rear ? "" : ` · needs ${env.rear}`}`);
+    strip(0, s.front, s.side1, D - s.rear, s.side1 + 1e-6 >= env.side1, `${s.side1.toFixed(1)} m`);
+    strip(W - s.side2, s.front, W, D - s.rear, s.side2 + 1e-6 >= env.side2, `${s.side2.toFixed(1)} m`);
+  }
+
+  clearOverlay() {
+    this.clearGroup(this.overlay);
+  }
+
+  // ── the building ──
+  /** Which outer walls face open space (windows only there; the rest are party walls). */
+  open = { front: true, rear: true, left: true, right: true };
+
+  setBuilding(plan: Plan | null, p: Proposal, origin: { u: number; v: number }) {
+    this.clearGroup(this.house);
+    if (plan) this.open = { front: origin.v >= 0.9, left: origin.u >= 0.9, right: p.plotWidthM - origin.u - plan.w >= 0.9, rear: p.plotDepthM - origin.v - plan.d >= 0.9 };
+    this.floors = [];
+    this.plinth = null;
+    this.hovered = null;
+    if (!plan) return;
+    this.origin = origin;
+    const FH = p.floorHeightM;
+    const stilt = p.stilt;
+    const pl = box(plan.w, PLINTH, plan.d, mat(0xd9cfbf), 0, 0, 0);
+    pl.position.copy(this.B(plan.w / 2, plan.d / 2, PLINTH / 2));
+    this.house.add(pl);
+    this.plinth = pl;
+    // steps up to the plinth at the entrance
+    const st = box(1.4, PLINTH * 0.5, 0.6, mat(0xd9cfbf), 0, 0, 0);
+    st.position.copy(this.B(Math.min(plan.w - 1, 2.6), -0.3, PLINTH * 0.25));
+    this.house.add(st);
+
+    let base = PLINTH;
+    const homeTop: number[] = [];
+    for (const f of plan.floors) {
+      const h = f.use === "terrace" ? 1.0 : stilt && f.level === 0 ? STILT_H : FH;
+      const parts = this.buildFloor(plan, f, base, h);
+      this.floors.push(parts);
+      this.house.add(parts.group);
+      if (f.use !== "terrace") homeTop.push(base + h);
+      base += f.use === "terrace" ? 0 : h;
+    }
+    // A roof slab when there is no terrace floor
+    if (!plan.floors.some((f) => f.use === "terrace")) {
+      const top = homeTop[homeTop.length - 1] ?? PLINTH + FH;
+      const roof = box(plan.w, SLAB, plan.d, mat(COL.slab), 0, 0, 0);
+      roof.position.copy(this.B(plan.w / 2, plan.d / 2, top - SLAB + SLAB / 2));
+      roof.userData.roof = true;
+      const g = new THREE.Group();
+      g.add(roof);
+      this.house.add(g);
+    }
+    this.applyFocus();
+  }
+
+  private buildFloor(plan: Plan, f: Floor, base: number, h: number): FloorParts {
+    const group = new THREE.Group();
+    const structure = new THREE.Group();
+    const walls = new THREE.Group();
+    const interior = new THREE.Group();
+    group.add(structure, walls, interior);
+    const hits: THREE.Mesh[] = [];
+    const labels: CSS2DObject[] = [];
+    const W = plan.w,
+      D = plan.d;
+    // slab (the floor this level stands on)
+    if (f.level > 0 || f.use === "terrace") {
+      const s = box(W, SLAB, D, mat(COL.slab), 0, 0, 0);
+      s.position.copy(this.B(W / 2, D / 2, base - SLAB / 2));
+      structure.add(s);
+    }
+    // columns at the corners and every ~4 m on the outer walls
+    if (f.use !== "terrace") {
+      const cm = mat(0xf3eee6);
+      const xs = gridStops(W, 4),
+        ys = gridStops(D, 4.2);
+      for (const x of xs)
+        for (const y of ys) {
+          if (f.use !== "parking" && x > 0.1 && x < W - 0.1 && y > 0.1 && y < D - 0.1) continue;
+          const c = box(0.25, h - (f.use === "parking" ? 0 : SLAB), 0.25, cm, 0, 0, 0);
+          const pos = this.B(Math.min(W - 0.125, Math.max(0.125, x)), Math.min(D - 0.125, Math.max(0.125, y)), base);
+          c.position.set(pos.x, base + c.geometry.parameters.height / 2, pos.z);
+          structure.add(c);
+        }
+    }
+
+    for (const r of f.rooms) {
+      // floor finish
+      if (r.kind !== "terrace" || f.rooms.length === 1) {
+        const fin = new THREE.Mesh(new THREE.PlaneGeometry(r.w - 0.02, r.d - 0.02), mat(FLOOR_COL[r.kind], { roughness: r.kind === "bedroom" ? 0.55 : 0.75 }));
+        fin.rotation.x = -Math.PI / 2;
+        fin.position.copy(this.B(r.x + r.w / 2, r.y + r.d / 2, base + 0.012));
+        fin.receiveShadow = true;
+        interior.add(fin);
+      }
+      // hit / highlight plane
+      const hm = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), new THREE.MeshBasicMaterial({ color: COL.accent, transparent: true, opacity: 0, depthWrite: false }));
+      hm.rotation.x = -Math.PI / 2;
+      hm.position.copy(this.B(r.x + r.w / 2, r.y + r.d / 2, base + 0.05));
+      hm.userData = { room: r, floor: f };
+      hm.renderOrder = 2;
+      group.add(hm);
+      hits.push(hm);
+      // furniture
+      furnish(this, r, base, interior, f.level);
+      // label
+      if (r.kind !== "terrace" || f.rooms.length === 1) {
+        const el = document.createElement("div");
+        el.className = "twin-room";
+        el.innerHTML = `<b>${esc(r.name)}</b><span>${r.w.toFixed(2)} × ${r.d.toFixed(2)} m</span>`;
+        const o = new CSS2DObject(el);
+        o.position.copy(this.B(r.x + r.w / 2, r.y + r.d / 2, base + 0.4));
+        o.userData.roomId = r.id;
+        group.add(o);
+        labels.push(o);
+      }
+    }
+    // walls
+    const wallH = f.use === "terrace" ? 1.0 : h - SLAB;
+    if (f.use === "terrace") {
+      // parapet around the roof + stair head room walls
+      const pm = mat(COL.wall);
+      const t = 0.15;
+      walls.add(placed(this, box(W, 1.0, t, pm, 0, 0, 0), W / 2, t / 2, base));
+      walls.add(placed(this, box(W, 1.0, t, pm, 0, 0, 0), W / 2, D - t / 2, base));
+      walls.add(placed(this, box(t, 1.0, D, pm, 0, 0, 0), t / 2, D / 2, base));
+      walls.add(placed(this, box(t, 1.0, D, pm, 0, 0, 0), W - t / 2, D / 2, base));
+      for (const r of f.rooms.filter((x) => x.kind === "stair")) {
+        const doors: Seg[] = [{ x1: r.x + r.w / 2 - 0.45, y1: r.y + r.d, x2: r.x + r.w / 2 + 0.45, y2: r.y + r.d }];
+        roomWalls(this, r, W, D, doors, base, 2.4, walls, false);
+        const roof = box(r.w + 0.2, SLAB, r.d + 0.2, mat(COL.slab), 0, 0, 0);
+        roof.position.copy(this.B(r.x + r.w / 2, r.y + r.d / 2, base + 2.4 + SLAB / 2));
+        roof.userData.stairRoof = true;
+        walls.add(roof);
+        // water tank + solar panels
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 1.2, 20), mat(0x343a46, { roughness: 0.6 }));
+        tank.position.copy(this.B(r.x + r.w / 2, r.y + r.d / 2, base + 2.4 + SLAB + 0.6));
+        tank.castShadow = true;
+        walls.add(tank);
+      }
+      const sp = mat(0x27364d, { metalness: 0.5, roughness: 0.3 });
+      const nP = Math.max(1, Math.floor((W - 3.5) / 1.15));
+      for (let i = 0; i < Math.min(nP, 6); i++) {
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.05, 1.7), sp);
+        panel.rotation.x = -0.32;
+        panel.position.copy(this.B(3.2 + i * 1.15, D * 0.62, base + 0.6));
+        panel.castShadow = true;
+        interior.add(panel);
+      }
+    } else if (f.use === "parking") {
+      for (const r of f.rooms.filter((x) => x.kind === "stair" || x.kind === "utility")) roomWalls(this, r, W, D, [{ x1: r.x + 0.4, y1: r.y + r.d, x2: r.x + 1.3, y2: r.y + r.d }], base, wallH, walls, false);
+    } else {
+      for (const r of f.rooms) {
+        if (r.kind === "courtyard" || r.kind === "terrace") continue;
+        roomWalls(this, r, W, D, f.doors, base, wallH, walls, true);
+      }
+    }
+    group.userData.level = f.level;
+    return { floor: f, group, structure, walls, interior, hits, labels, base, height: h };
+  }
+
+  /** Which floor is cut open. "all" shows the whole building with its roof. */
+  setFocus(level: number | "all", labels = true) {
+    this.focus = level;
+    this.showLabels = labels;
+    this.applyFocus();
+  }
+
+  private applyFocus() {
+    const lv = this.focus;
+    for (const fp of this.floors) {
+      const above = lv !== "all" && fp.floor.level > lv;
+      fp.group.visible = !above;
+      const isFocus = lv !== "all" && fp.floor.level === lv;
+      for (const l of fp.labels) l.visible = isFocus && this.showLabels;
+    }
+    this.house.children.forEach((c) => {
+      if (c instanceof THREE.Group && c.children[0]?.userData.roof) c.visible = lv === "all";
+    });
+    this.setHovered(null);
+    this.setCutaway(this.cut);
+  }
+
+  /** Construction sequence: month m of the build (null = finished). Returns what is happening. */
+  setProgress(month: number | null): string {
+    this.clearGroup(this.scaffold);
+    const n = this.floors.length;
+    if (month === null) {
+      if (this.plinth) this.plinth.visible = true;
+      for (const fp of this.floors) {
+        fp.group.visible = true;
+        fp.structure.visible = fp.walls.visible = fp.interior.visible = true;
+      }
+      this.applyFocus();
+      return "Complete";
+    }
+    if (this.plinth) this.plinth.visible = month >= 1.2;
+    let doing = month < 0.6 ? "Site cleared, boundary surveyed" : month < 1.2 ? "Excavation and footings" : "Plinth beam and filling";
+    for (let i = 0; i < n; i++) {
+      const fp = this.floors[i];
+      const s0 = 2 + i * 1.3;
+      fp.group.visible = month >= s0;
+      fp.structure.visible = month >= s0;
+      fp.walls.visible = month >= s0 + 0.8;
+      fp.interior.visible = month >= 2 + n * 1.3 + 1;
+      for (const l of fp.labels) l.visible = false;
+      if (month >= s0 && month < s0 + 1.3) {
+        doing = `${fp.floor.label}: ${month < s0 + 0.8 ? "columns and roof slab" : "brickwork"}`;
+        const plan = fp.floor.rooms;
+        const xs = plan.map((r) => r.x + r.w),
+          ys = plan.map((r) => r.y + r.d);
+        const W = Math.max(...xs),
+          D = Math.max(...ys);
+        const sg = new THREE.BoxGeometry(W + 1.2, fp.height + 1, D + 1.2);
+        const sc = new THREE.LineSegments(new THREE.EdgesGeometry(sg), new THREE.LineBasicMaterial({ color: COL.accent }));
+        sc.position.copy(this.B(W / 2, D / 2, fp.base + (fp.height + 1) / 2));
+        this.scaffold.add(sc);
+      }
+    }
+    const end = 2 + n * 1.3;
+    if (month >= end) doing = month < end + 1 ? "Plastering, plumbing and wiring" : month < end + 2 ? "Flooring, doors and windows" : "Painting and handover";
+    this.house.children.forEach((c) => {
+      if (c instanceof THREE.Group && c.children[0]?.userData.roof) c.visible = month >= end;
+    });
+    return doing;
+  }
+
+  totalMonths() {
+    return 2 + this.floors.length * 1.3 + 2.6;
+  }
+
+  setIssues(pins: Pin[]) {
+    this.clearGroup(this.pinG);
+    for (const p of pins) {
+      const fp = this.floors.find((f) => f.floor.level === p.floor);
+      const y = p.floor < 0 ? 0.4 : (fp?.base ?? 0) + 1.6;
+      const pos = p.plot ? this.P(p.x, p.y, y) : this.B(p.x, p.y, y);
+      const el = document.createElement("button");
+      el.className = `twin-pin twin-pin-${p.status}`;
+      el.textContent = String(p.n);
+      el.title = p.title;
+      const o = new CSS2DObject(el);
+      o.position.copy(pos);
+      o.userData.floor = p.floor;
+      this.pinG.add(o);
+    }
+  }
+
+  setPinsFloor(level: number | "all") {
+    for (const o of this.pinG.children) {
+      const f = o.userData.floor as number;
+      o.visible = level === "all" || f === -1 || f === level;
+    }
+  }
+
+  setSun(hour: number) {
+    this.hour = hour;
+    const at = this.at ?? { lat: 13, lng: 80 };
+    const s = sunPosition(at.lat, at.lng, new Date("2026-12-21T00:00:00Z"), hour);
+    const el = Math.max(4, s.elevation) * (Math.PI / 180);
+    const rel = ((s.azimuth - this.bearing) * Math.PI) / 180;
+    const dir = new THREE.Vector3(Math.sin(rel) * Math.cos(el), Math.sin(el), -Math.cos(rel) * Math.cos(el));
+    this.sun.position.copy(dir.multiplyScalar(150));
+    this.sun.target.position.set(0, 0, 0);
+    const low = s.elevation < 12;
+    this.sun.color.set(low ? 0xffc89a : 0xfff1dc);
+    this.sun.intensity = s.elevation < 0 ? 0.2 : low ? 1.6 : 2.4;
+    return s;
+  }
+
+  /** North arrow direction in world XZ. */
+  north() {
+    const b = (this.bearing * Math.PI) / 180;
+    return { x: -Math.sin(b), z: -Math.cos(b) };
+  }
+
+  view(name: ViewName, dur = 1.4) {
+    const top = this.buildingTop();
+    const size = Math.max(this.W, this.D);
+    const t = new THREE.Vector3(0, Math.min(top * 0.4, 6), 0);
+    const R = size * 0.95 + top * 0.8;
+    const presets: Record<ViewName, [THREE.Vector3, THREE.Vector3]> = {
+      aerial: [new THREE.Vector3(R * 0.62, R * 0.95, -R * 1.0), t],
+      top: [new THREE.Vector3(0, size * 1.55 + top, -0.8), new THREE.Vector3(0, 0, 0)],
+      front: [new THREE.Vector3(0, top * 0.55 + 2, -R * 1.25), new THREE.Vector3(0, top * 0.45, 0)],
+      rear: [new THREE.Vector3(0, top * 0.55 + 2, R * 1.25), new THREE.Vector3(0, top * 0.45, 0)],
+      left: [new THREE.Vector3(R * 1.25, top * 0.55 + 2, 0), new THREE.Vector3(0, top * 0.45, 0)],
+      right: [new THREE.Vector3(-R * 1.25, top * 0.55 + 2, 0), new THREE.Vector3(0, top * 0.45, 0)],
+      street: [new THREE.Vector3(-this.W * 0.9, 1.7, -this.D / 2 - 6), new THREE.Vector3(0, top * 0.5, 0)],
+      context: [new THREE.Vector3(70, 95, -120), new THREE.Vector3(0, 0, 0)],
+    };
+    const [pos, look] = presets[name];
+    this.glideTo(pos, look, dur);
+  }
+
+  /** Cinematic: from the neighbourhood straight down onto the opened floor. */
+  flyIn() {
+    this.camera.position.set(140, 170, -230);
+    this.controls.target.set(0, 0, 0);
+    this.glideTo(new THREE.Vector3(0, Math.max(this.W, this.D) * 1.55 + this.buildingTop(), -0.8), new THREE.Vector3(0, 0, 0), 4.2);
+  }
+
+  /** Walk into a room: eye level, looking along its longest side. */
+  dive(level: number, roomId: string) {
+    const fp = this.floors.find((f) => f.floor.level === level);
+    const r = fp?.floor.rooms.find((x) => x.id === roomId);
+    if (!fp || !r) return;
+    const eye = fp.base + 1.55;
+    const alongX = r.w >= r.d;
+    const a = alongX ? this.B(r.x + 0.35, r.y + r.d / 2, eye) : this.B(r.x + r.w / 2, r.y + 0.35, eye);
+    const b = alongX ? this.B(r.x + r.w, r.y + r.d / 2, eye - 0.3) : this.B(r.x + r.w / 2, r.y + r.d, eye - 0.3);
+    this.glideTo(a, b, 2.2);
+  }
+
+  private glideTo(pos: THREE.Vector3, look: THREE.Vector3, dur: number) {
+    this.glide = { from: this.camera.position.clone(), to: pos, lf: this.controls.target.clone(), lt: look, t0: performance.now(), dur };
+  }
+
+  private buildingTop() {
+    let top = 0;
+    for (const f of this.floors) top = Math.max(top, f.base + f.height);
+    return top || 8;
+  }
+
+  snapshot(): string {
+    this.renderer.render(this.scene, this.camera);
+    return this.canvas.toDataURL("image/png");
+  }
+
+  private clearGroup(g: THREE.Group) {
+    for (const c of [...g.children]) {
+      g.remove(c);
+      c.traverse((o) => {
+        if (o instanceof CSS2DObject) o.element.remove();
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose?.();
+      });
+    }
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.raf);
+    this.ro.disconnect();
+    this.canvas.removeEventListener("pointermove", this.onMove);
+    this.canvas.removeEventListener("pointerleave", this.onLeave);
+    this.canvas.removeEventListener("click", this.onClick);
+    for (const g of [this.world, this.plotG, this.house, this.overlay, this.pinG, this.scaffold]) this.clearGroup(g);
+    this.controls.dispose();
+    this.renderer.dispose();
+    this.labelLayer.innerHTML = "";
+  }
+}
+
+// ── helpers ──
+function esc(s: string) {
+  return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+}
+
+function insideXZ(p: THREE.Vector3, poly: THREE.Vector3[]) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i],
+      b = poly[j];
+    if (a.z > p.z !== b.z > p.z && p.x < ((b.x - a.x) * (p.z - a.z)) / (b.z - a.z) + a.x) c = !c;
+  }
+  return c;
+}
+
+function gridStops(len: number, step: number) {
+  const n = Math.max(1, Math.round(len / step));
+  return Array.from({ length: n + 1 }, (_, i) => (i * len) / n);
+}
+
+function placed(t: TwinScene, m: THREE.Mesh, x: number, y: number, base: number) {
+  const h = (m.geometry as THREE.BoxGeometry).parameters.height;
+  const p = t.B(x, y, base + h / 2);
+  m.position.copy(p);
+  return m;
+}
+
+/** Walls around one room, with door gaps and windows on outer walls. */
+function roomWalls(t: TwinScene, r: Room, W: number, D: number, doors: Seg[], base: number, h: number, out: THREE.Group, windows: boolean) {
+  const e = 0.03;
+  const wm = mat(COL.wall, { roughness: 0.9 });
+  const glass = mat(COL.glass, { roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.55 });
+  const frame = mat(0x6b5a4a, { roughness: 0.6 });
+  const o = t.open;
+  const edges: { a: [number, number]; b: [number, number]; ext: boolean; open: boolean; inward: [number, number] }[] = [
+    { a: [r.x, r.y], b: [r.x + r.w, r.y], ext: r.y < e, open: o.front, inward: [0, 1] },
+    { a: [r.x + r.w, r.y], b: [r.x + r.w, r.y + r.d], ext: Math.abs(r.x + r.w - W) < e, open: o.right, inward: [-1, 0] },
+    { a: [r.x, r.y + r.d], b: [r.x + r.w, r.y + r.d], ext: Math.abs(r.y + r.d - D) < e, open: o.rear, inward: [0, -1] },
+    { a: [r.x, r.y], b: [r.x, r.y + r.d], ext: r.x < e, open: o.left, inward: [1, 0] },
+  ];
+  const winKinds: RoomKind[] = ["living", "dining", "bedroom", "kitchen", "shop", "pooja"];
+  for (const ed of edges) {
+    const th = ed.ext ? WALL_EXT : WALL_INT;
+    const horiz = ed.a[1] === ed.b[1];
+    const L = horiz ? ed.b[0] - ed.a[0] : ed.b[1] - ed.a[1];
+    // gaps from doors on this edge
+    const gaps: [number, number, "door" | "win"][] = [];
+    for (const d of doors) {
+      const dh = Math.abs(d.y1 - d.y2) < e;
+      if (dh !== horiz) continue;
+      if (horiz ? Math.abs(d.y1 - ed.a[1]) > e : Math.abs(d.x1 - ed.a[0]) > e) continue;
+      const s0 = horiz ? Math.min(d.x1, d.x2) - ed.a[0] : Math.min(d.y1, d.y2) - ed.a[1];
+      const s1 = horiz ? Math.max(d.x1, d.x2) - ed.a[0] : Math.max(d.y1, d.y2) - ed.a[1];
+      if (s1 <= 0 || s0 >= L) continue;
+      gaps.push([Math.max(0, s0), Math.min(L, s1), "door"]);
+    }
+    if (windows && ed.ext && ed.open && L > 1.6) {
+      const isWc = r.kind === "toilet";
+      if (winKinds.includes(r.kind) || isWc) {
+        const ww = isWc ? 0.6 : Math.min(1.8, L * 0.45);
+        const c = L / 2;
+        if (!gaps.some((g) => g[0] < c + ww / 2 + 0.2 && g[1] > c - ww / 2 - 0.2)) gaps.push([c - ww / 2, c + ww / 2, "win"]);
+      }
+    }
+    gaps.sort((a, b) => a[0] - b[0]);
+    const pieces: [number, number, number, number][] = []; // s0, s1, y0, y1
+    let s = 0;
+    for (const g of gaps) {
+      if (g[0] > s) pieces.push([s, g[0], 0, h]);
+      if (g[2] === "door") pieces.push([g[0], g[1], 2.1, h]);
+      else {
+        const wc = r.kind === "toilet";
+        const sill = wc ? 1.8 : 0.9,
+          head = 2.1;
+        pieces.push([g[0], g[1], 0, sill]);
+        pieces.push([g[0], g[1], head, h]);
+        // glass + frame
+        const mid = (g[0] + g[1]) / 2;
+        const gl = new THREE.Mesh(new THREE.BoxGeometry(horiz ? g[1] - g[0] : 0.03, head - sill, horiz ? 0.03 : g[1] - g[0]), glass);
+        const off = ed.ext ? th / 2 : th / 2;
+        const px = horiz ? ed.a[0] + mid : ed.a[0] + ed.inward[0] * off;
+        const py = horiz ? ed.a[1] + ed.inward[1] * off : ed.a[1] + mid;
+        gl.position.copy(t.B(px, py, base + sill + (head - sill) / 2));
+        out.add(gl);
+        const fr = new THREE.Mesh(new THREE.BoxGeometry(horiz ? g[1] - g[0] + 0.08 : th + 0.02, 0.06, horiz ? th + 0.02 : g[1] - g[0] + 0.08), frame);
+        fr.position.copy(t.B(px, py, base + sill + 0.03));
+        out.add(fr);
+      }
+      s = Math.max(s, g[1]);
+    }
+    if (s < L) pieces.push([s, L, 0, h]);
+    for (const [a, b, y0, y1] of pieces) {
+      if (b - a < 0.02 || y1 - y0 < 0.02) continue;
+      const len = b - a;
+      const off = th / 2;
+      const mid = a + len / 2;
+      const px = horiz ? ed.a[0] + mid : ed.a[0] + ed.inward[0] * off;
+      const py = horiz ? ed.a[1] + ed.inward[1] * off : ed.a[1] + mid;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(horiz ? len : th, y1 - y0, horiz ? th : len), wm);
+      m.position.copy(t.B(px, py, base + y0 + (y1 - y0) / 2));
+      m.castShadow = true;
+      m.receiveShadow = true;
+      out.add(m);
+    }
+  }
+}
+
+/** Simple furniture so every room reads at a glance from above. */
+function furnish(t: TwinScene, r: Room, base: number, out: THREE.Group, level: number) {
+  const R = rng(Math.round((r.x + 1) * 97 + (r.y + 1) * 131 + level * 7));
+  const add = (w: number, h: number, d: number, color: number, x: number, y: number, z = 0, opts: Partial<THREE.MeshStandardMaterialParameters> = {}) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color, opts));
+    m.position.copy(t.B(x, y, base + z + h / 2));
+    m.castShadow = true;
+    m.receiveShadow = true;
+    out.add(m);
+    return m;
+  };
+  const cx = r.x + r.w / 2,
+    cy = r.y + r.d / 2;
+  const fabric = [0xd4764e, 0x9fb39a, 0x3e4a5c, 0xc9a96e][Math.floor(R() * 4)];
+  switch (r.kind) {
+    case "bedroom": {
+      const bw = Math.min(1.8, r.w - 0.9),
+        bd = Math.min(2.0, r.d - 1.0);
+      if (bw < 1 || bd < 1.5) break;
+      const by = r.y + r.d - 0.15 - bd / 2;
+      add(bw, 0.42, bd, 0x8b5e3c, cx, by);
+      add(bw - 0.1, 0.14, bd - 0.25, 0xf7f3ec, cx, by + 0.08, 0.42);
+      add(bw - 0.1, 0.06, bd * 0.45, fabric, cx, by - bd * 0.2, 0.56);
+      add(0.5, 0.12, 0.32, 0xffffff, cx - bw / 4, by + bd / 2 - 0.3, 0.56);
+      add(0.5, 0.12, 0.32, 0xffffff, cx + bw / 4, by + bd / 2 - 0.3, 0.56);
+      add(0.45, 0.5, 0.4, 0x8b5e3c, cx - bw / 2 - 0.3, r.y + r.d - 0.35);
+      if (r.w > 2.6) add(Math.min(1.8, r.w - 0.6), 2.1, 0.6, 0xe9e1d4, cx, r.y + 0.42);
+      add(Math.min(2, r.w * 0.6), 0.01, 1.4, 0xe2d6c3, cx, by - bd / 2 - 0.5);
+      break;
+    }
+    case "living": {
+      const sw = Math.min(2.6, r.w - 1);
+      if (sw < 1.2) break;
+      const sy = r.y + r.d - 0.6;
+      add(sw, 0.42, 0.9, fabric, cx, sy);
+      add(sw, 0.35, 0.18, fabric, cx, sy + 0.38, 0.42);
+      if (r.w > 3.2) add(0.9, 0.42, 1.6, fabric, cx - sw / 2 + 0.45, sy - 1.1);
+      add(1.1, 0.4, 0.6, 0x8b5e3c, cx, sy - 1.3);
+      add(Math.min(2.4, r.w * 0.6), 0.01, 1.8, 0xe8dcc7, cx, sy - 1.2);
+      add(Math.min(2, r.w - 1), 0.5, 0.42, 0x3b3b40, cx, r.y + 0.35);
+      add(0.5, 0.5, 0.5, 0x6f8f5a, r.x + 0.45, r.y + 0.45, 0, { roughness: 1 });
+      break;
+    }
+    case "dining": {
+      const tw = Math.min(1.6, r.w - 1.2),
+        td = 0.9;
+      if (tw < 0.8) break;
+      add(tw, 0.06, td, 0x8b5e3c, cx, cy, 0.72);
+      add(0.08, 0.72, 0.08, 0x8b5e3c, cx - tw / 2 + 0.1, cy - td / 2 + 0.1);
+      add(0.08, 0.72, 0.08, 0x8b5e3c, cx + tw / 2 - 0.1, cy + td / 2 - 0.1);
+      const n = tw > 1.3 ? 3 : 2;
+      for (let i = 0; i < n; i++) {
+        const x = cx - tw / 2 + ((i + 0.5) * tw) / n;
+        add(0.42, 0.45, 0.42, 0xf1ebe1, x, cy - td / 2 - 0.3);
+        add(0.42, 0.45, 0.42, 0xf1ebe1, x, cy + td / 2 + 0.3);
+      }
+      break;
+    }
+    case "kitchen": {
+      add(r.w - 0.3, 0.88, 0.6, 0xf3efe8, cx, r.y + r.d - 0.4);
+      add(r.w - 0.3, 0.04, 0.62, 0x3a3a3f, cx, r.y + r.d - 0.4, 0.88);
+      add(0.6, 0.88, Math.max(0.6, r.d - 1.4), 0xf3efe8, r.x + 0.4, cy - 0.2);
+      add(0.62, 0.04, Math.max(0.6, r.d - 1.4), 0x3a3a3f, r.x + 0.4, cy - 0.2, 0.88);
+      add(0.7, 1.8, 0.65, 0xdcdcdc, r.x + r.w - 0.5, r.y + 0.45, 0, { metalness: 0.4, roughness: 0.4 });
+      break;
+    }
+    case "toilet": {
+      add(0.4, 0.42, 0.65, 0xffffff, r.x + 0.35, r.y + r.d - 0.45);
+      add(0.5, 0.82, 0.4, 0xffffff, r.x + r.w - 0.4, r.y + 0.35);
+      if (r.d > 2) add(r.w - 0.2, 0.03, 0.9, 0xbfd3da, cx, r.y + r.d / 2);
+      break;
+    }
+    case "parking": {
+      if (r.w < 2.4 || r.d < 4.5) {
+        if (r.w >= 1.2 && r.d >= 2) for (let i = 0; i < Math.min(3, Math.floor(r.d / 1.2)); i++) add(0.6, 0.9, 1.7, [0x3e4a5c, 0xd4764e, 0x6b6f78][i % 3], cx, r.y + 0.9 + i * 1.2, 0.1);
+        break;
+      }
+      const nCars = Math.max(1, Math.min(3, Math.floor(r.w / 2.6)));
+      for (let i = 0; i < nCars; i++) {
+        const x = r.x + ((i + 0.5) * r.w) / nCars;
+        const col = [0xb23a3a, 0xeeeeee, 0x2f3f5f, 0x6b6f78][(i + Math.floor(R() * 4)) % 4];
+        add(1.75, 0.75, 4.1, col, x, r.y + 2.4, 0.18, { metalness: 0.5, roughness: 0.35 });
+        add(1.5, 0.55, 2.1, 0x2a3340, x, r.y + 2.6, 0.93, { metalness: 0.3, roughness: 0.2 });
+      }
+      break;
+    }
+    case "courtyard": {
+      add(0.5, 0.5, 0.5, 0xb9734f, cx, cy, 0, { roughness: 1 });
+      const tulsi = new THREE.Mesh(new THREE.IcosahedronGeometry(0.38, 1), mat(0x6f9a52, { flatShading: true }));
+      tulsi.position.copy(t.B(cx, cy, base + 0.85));
+      tulsi.castShadow = true;
+      out.add(tulsi);
+      break;
+    }
+    case "stair": {
+      const n = 9;
+      const half = r.w / 2;
+      const run = Math.max(1.5, r.d - 1.1);
+      const rise = 1.5 / n;
+      for (let i = 0; i < n; i++) {
+        add(half - 0.08, rise * (i + 1), run / n, 0xe3dbcc, r.x + half / 2, r.y + 0.1 + (i + 0.5) * (run / n));
+        add(half - 0.08, 1.5 + rise * (i + 1), run / n, 0xe3dbcc, r.x + half + half / 2, r.y + run + 0.1 - (i + 0.5) * (run / n));
+      }
+      add(r.w - 0.1, 1.5, r.d - run - 0.15, 0xe3dbcc, cx, r.y + run + 0.1 + (r.d - run - 0.15) / 2);
+      break;
+    }
+    case "pooja": {
+      add(Math.min(1.2, r.w - 0.3), 0.9, 0.4, 0xc69a4a, cx, r.y + r.d - 0.3);
+      break;
+    }
+    case "utility": {
+      add(0.6, 0.85, 0.6, 0xf5f5f5, r.x + 0.4, r.y + 0.4);
+      break;
+    }
+    case "foyer":
+    case "passage": {
+      if (r.w > 1.2 && r.d > 0.9) add(Math.min(1.6, r.w - 0.4), 0.01, Math.min(0.7, r.d - 0.2), 0xd4764e, cx, cy);
+      break;
+    }
+  }
+}

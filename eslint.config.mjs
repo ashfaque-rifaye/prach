@@ -13,7 +13,7 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     // CesiumJS runtime copied in at build time
-    "public/cesium/**",
+    "public/cesium/**", "public/pdf.worker.min.mjs",
   ]),
 ]);
 

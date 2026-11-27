@@ -49,3 +49,4 @@ next-env.d.ts
 
 # CesiumJS runtime (copied at build time)
 /public/cesium/
+/public/pdf.worker.min.mjs

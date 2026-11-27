@@ -1,0 +1,252 @@
+"use client";
+
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { Camera, Eye, Footprints, Hammer, ImageIcon, Pause, Play, Plane, Sun, Tag, Wrench, X } from "lucide-react";
+import type { Floor, Room } from "@/lib/project/plan";
+import { fixRoom, type Derived, type ProjectState } from "@/lib/project/project";
+import { Pill, Section, Stat, StatusDot, sqft } from "../kit";
+import type { TwinHandle } from "../TwinCanvas";
+import type { HoverInfo, ViewName } from "../twin";
+import type { ViewState } from "../Project";
+
+type Update = (fn: (s: ProjectState) => ProjectState) => void;
+type SetView = (fn: (v: ViewState) => ViewState) => void;
+
+const VIEWS: [ViewName, string][] = [
+  ["aerial", "3/4"],
+  ["top", "Top"],
+  ["front", "Front"],
+  ["rear", "Back"],
+  ["left", "Left"],
+  ["right", "Right"],
+  ["street", "Street"],
+];
+
+export function TwinToolbar({ state, d, view, setView, twin, progressText }: { state: ProjectState; d: Derived; view: ViewState; setView: SetView; twin: RefObject<TwinHandle | null>; progressText: string }) {
+  const [playing, setPlaying] = useState(false);
+  const total = twin.current?.totalMonths() ?? 2 + d.plan.floors.length * 1.3 + 2.6;
+  const timer = useRef<number | null>(null);
+  useEffect(() => {
+    if (!playing) return;
+    timer.current = window.setInterval(() => {
+      setView((v) => {
+        const p = (v.progress ?? 0) + 0.08;
+        if (p >= total) {
+          setPlaying(false);
+          return { ...v, progress: null };
+        }
+        return { ...v, progress: p };
+      });
+    }, 60);
+    return () => {
+      if (timer.current) window.clearInterval(timer.current);
+    };
+  }, [playing, total, setView]);
+
+  const floors = d.plan.floors;
+  return (
+    <>
+      {/* floors */}
+      <div className="absolute left-3 top-3 flex flex-col gap-1 rounded-2xl bg-[#fbf8f2]/92 p-1.5 shadow-lg backdrop-blur">
+        <p className="px-2 pb-0.5 pt-1 text-[10px] font-semibold uppercase tracking-[.12em] text-[var(--p-muted)]">Floors</p>
+        {[...floors].reverse().map((f) => (
+          <button key={f.level} onClick={() => setView((v) => ({ ...v, focus: f.level, progress: null }))} className={`h-8 rounded-xl px-3 text-left text-[12px] font-medium ${view.focus === f.level ? "bg-[var(--p-ink)] text-white" : "hover:bg-[var(--p-sunk)]"}`}>
+            {f.label}
+          </button>
+        ))}
+        <button onClick={() => setView((v) => ({ ...v, focus: "all" }))} className={`h-8 rounded-xl px-3 text-left text-[12px] font-medium ${view.focus === "all" ? "bg-[var(--p-ink)] text-white" : "hover:bg-[var(--p-sunk)]"}`}>
+          Whole building
+        </button>
+      </div>
+      {/* views */}
+      <div className="no-scrollbar absolute right-3 top-3 flex max-w-[calc(100%-170px)] gap-1 overflow-x-auto rounded-full bg-[#fbf8f2]/92 p-1 shadow-lg backdrop-blur">
+        {VIEWS.map(([v, l]) => (
+          <button key={v} onClick={() => twin.current?.view(v)} className="h-8 shrink-0 rounded-full px-3 text-[12px] font-medium hover:bg-[var(--p-sunk)]">
+            {l}
+          </button>
+        ))}
+        <button onClick={() => twin.current?.flyIn()} className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-[var(--p-accent)] px-3 text-[12px] font-semibold text-white">
+          <Plane size={13} /> Fly in
+        </button>
+      </div>
+      {/* bottom: cutaway, sun, 4D */}
+      <div className="absolute inset-x-3 bottom-6 flex flex-wrap items-center gap-2 rounded-2xl bg-[#fbf8f2]/92 p-2 shadow-lg backdrop-blur">
+        <button onClick={() => setView((v) => ({ ...v, labels: !v.labels }))} className={`flex h-8 items-center gap-1 rounded-full px-3 text-[12px] font-medium ${view.labels ? "bg-[var(--p-ink)] text-white" : "bg-[var(--p-sunk)]"}`} title="Room names and sizes">
+          <Tag size={13} /> Labels
+        </button>
+        <label className="flex items-center gap-2 rounded-full bg-[var(--p-sunk)] px-3 py-1 text-[12px]" title="Lower the walls of the open floor">
+          <Eye size={13} /> Walls
+          <input type="range" min={0.15} max={1} step={0.05} value={view.cutaway} onChange={(e) => setView((v) => ({ ...v, cutaway: +e.target.value }))} className="p-range w-20" />
+        </label>
+        <label className="flex items-center gap-2 rounded-full bg-[var(--p-sunk)] px-3 py-1 text-[12px]" title="Sun on 21 December">
+          <Sun size={13} className="text-[var(--p-review)]" />
+          <input type="range" min={6.5} max={18} step={0.25} value={view.hour} onChange={(e) => setView((v) => ({ ...v, hour: +e.target.value }))} className="p-range w-24" />
+          <span className="w-11 font-mono">
+            {Math.floor(view.hour)}:{String(Math.round((view.hour % 1) * 60)).padStart(2, "0")}
+          </span>
+        </label>
+        <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-full bg-[var(--p-sunk)] px-2 py-1 text-[12px]">
+          <button
+            onClick={() => {
+              if (!playing && view.progress === null) setView((v) => ({ ...v, progress: 0, focus: "all" }));
+              setPlaying((p) => !p);
+            }}
+            className="grid h-7 w-7 place-items-center rounded-full bg-[var(--p-ink)] text-white"
+            title="Play the construction sequence (4D)"
+          >
+            {playing ? <Pause size={12} /> : <Play size={12} />}
+          </button>
+          <Hammer size={13} className="text-[var(--p-muted)]" />
+          <input type="range" min={0} max={total} step={0.05} value={view.progress ?? total} onChange={(e) => setView((v) => ({ ...v, focus: "all", progress: +e.target.value >= total - 0.05 ? null : +e.target.value }))} className="p-range min-w-0 flex-1" />
+          <span className="w-[150px] truncate text-[11.5px]">{view.progress === null ? `Built · ${Math.ceil(total)} months` : `Month ${Math.floor(view.progress) + 1}: ${progressText}`}</span>
+        </div>
+      </div>
+      <span className="sr-only">{state.address}</span>
+    </>
+  );
+}
+
+export function RoomHover({ hover, d }: { hover: HoverInfo; d: Derived }) {
+  const r = hover.room;
+  const checks = d.rooms.filter((x) => x.roomId === r.id && x.floor === hover.floor.level);
+  const bad = checks.filter((c) => c.status !== "pass");
+  return (
+    <div className="pointer-events-none absolute z-10 w-56 rounded-2xl bg-[#fbf8f2] p-3 text-[12px] shadow-xl ring-1 ring-[var(--p-line)]" style={{ left: Math.min(hover.screen.x + 16, 9999), top: hover.screen.y + 16 }}>
+      <p className="text-[10px] font-semibold uppercase tracking-[.12em] text-[var(--p-accent)]">{hover.floor.label}</p>
+      <p className="text-[14px] font-semibold">{r.name}</p>
+      <p className="font-mono text-[var(--p-muted)]">
+        {r.w.toFixed(2)} × {r.d.toFixed(2)} m · {sqft(r.w * r.d)}
+      </p>
+      {checks.length > 0 && <p className={`mt-1.5 font-medium ${bad.length ? "text-[var(--p-fail)]" : "text-[var(--p-pass)]"}`}>{bad.length ? bad.map((b) => b.title.split(": ")[1]).join(" · ") + " — click to fix" : "Meets the room rules"}</p>}
+      <p className="mt-1 text-[11px] text-[var(--p-faint)]">Click to open · walk in</p>
+    </div>
+  );
+}
+
+export function TwinPanel({ state, d, view, setView, twin, picked, setPicked, update }: { state: ProjectState; d: Derived; view: ViewState; setView: SetView; twin: RefObject<TwinHandle | null>; picked: { room: Room; floor: Floor } | null; setPicked: (p: { room: Room; floor: Floor } | null) => void; update: Update }) {
+  const f = d.feas;
+  const [photo, setPhoto] = useState<string | null>(null);
+  const fails = d.rooms.filter((r) => r.status === "fail").length + f.checks.filter((c) => c.status === "fail").length;
+  const room = picked ? d.plan.floors.find((x) => x.level === picked.floor.level)?.rooms.find((r) => r.id === picked.room.id) ?? null : null;
+  const checks = room ? d.rooms.filter((x) => x.roomId === room.id && x.floor === picked!.floor.level) : [];
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-2">
+        <Stat label="Height" value={`${f.heightM.toFixed(2)} m`} sub={`limit ${f.envelope.maxHeightM} m`} tone={f.heightM > f.envelope.maxHeightM ? "fail" : undefined} />
+        <Stat label="Built-up" value={sqft(f.builtUpM2)} sub={`${state.region === "indore" ? "FAR" : "FSI"} ${f.fsi.toFixed(2)}`} />
+        <Stat label="Floors" value={d.plan.floors.filter((x) => x.use !== "terrace").length} sub={d.plan.floors.map((x) => x.label).join(" · ")} />
+        <Stat label="Issues" value={fails} sub={fails ? "see Rule check" : "none failing"} tone={fails ? "fail" : "pass"} />
+      </div>
+
+      {room && picked ? (
+        <div className="p-card overflow-hidden">
+          <div className="flex items-start justify-between gap-2 p-4">
+            <div>
+              <p className="p-kicker">{picked.floor.label}</p>
+              <p className="text-[18px] font-semibold tracking-tight">{room.name}</p>
+              <p className="font-mono text-[12.5px] text-[var(--p-muted)]">
+                {room.w.toFixed(2)} × {room.d.toFixed(2)} m · {sqft(room.w * room.d)} · {(room.w * room.d).toFixed(1)} sq m
+              </p>
+            </div>
+            <button onClick={() => setPicked(null)} aria-label="Close">
+              <X size={16} className="text-[var(--p-faint)]" />
+            </button>
+          </div>
+          <ul className="space-y-2 border-t border-[var(--p-line)] px-4 py-3">
+            {checks.length === 0 && <li className="text-[12.5px] text-[var(--p-muted)]">No size rule applies to this space.</li>}
+            {checks.map((c) => (
+              <li key={c.id} className="flex items-start gap-2 text-[12.5px]">
+                <StatusDot s={c.status} />
+                <span>
+                  <b>{c.title.split(": ")[1]}</b> — {c.proposed}
+                  <span className="block text-[11.5px] text-[var(--p-muted)]">Needs {c.required}</span>
+                  {c.fix && <span className="block text-[11.5px] text-[var(--p-accent-2)]">{c.fix}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap gap-2 border-t border-[var(--p-line)] p-3">
+            <button className="p-btn h-9 text-[12.5px]" onClick={() => twin.current?.dive(picked.floor.level, room.id)}>
+              <Footprints size={14} /> Walk in
+            </button>
+            <button className="p-btn h-9 text-[12.5px]" onClick={() => setPhoto(`/media/rooms/${room.kind}.jpg`)}>
+              <ImageIcon size={14} /> Photoreal
+            </button>
+            {checks.some((c) => c.grow) && (
+              <button
+                className="p-btn p-btn-accent h-9 text-[12.5px]"
+                onClick={() => {
+                  const g = checks.find((c) => c.grow)!.grow!;
+                  update((s) => fixRoom(s, picked.floor.level, room.id, g) ?? s);
+                }}
+              >
+                <Wrench size={14} /> Fix this room
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <Section kicker="Explore" title="Open any floor, hover any room">
+          <ul className="space-y-1.5 text-[12.5px] text-[var(--p-muted)]">
+            <li>· Pick a floor on the left of the 3D view: the floors above lift away, like a roof-off model.</li>
+            <li>· Hover a room for its size and rule check; click it to walk in at eye level.</li>
+            <li>· Slide the sun across 21 December to see winter shadows on the neighbours.</li>
+            <li>· Press play to watch it built month by month (4D).</li>
+          </ul>
+        </Section>
+      )}
+
+      <Section kicker="Floors" title="Area by floor">
+        <div className="p-card divide-y divide-[var(--p-line)]">
+          {d.plan.floors.map((fl) => (
+            <button key={fl.level} onClick={() => setView((v) => ({ ...v, focus: fl.level, progress: null }))} className={`flex w-full items-center justify-between px-4 py-2.5 text-left text-[13px] ${view.focus === fl.level ? "bg-white" : ""}`}>
+              <span className="font-medium">{fl.label}</span>
+              <span className="text-[var(--p-muted)]">{fl.rooms.filter((r) => r.kind === "bedroom").length ? `${fl.rooms.filter((r) => r.kind === "bedroom").length} bed · ` : ""}{fl.use === "terrace" ? "terrace" : sqft(fl.rooms.filter((r) => r.kind !== "terrace").reduce((s, r) => s + r.w * r.d, 0))}</span>
+            </button>
+          ))}
+        </div>
+      </Section>
+
+      <button
+        className="p-btn w-full justify-center"
+        onClick={() => {
+          const url = twin.current?.snapshot();
+          if (!url) return;
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `prach-3d-${state.placeId ?? "project"}.png`;
+          a.click();
+        }}
+      >
+        <Camera size={15} /> Save this view as an image
+      </button>
+
+      {photo && (
+        <div className="fixed inset-0 z-[70] grid place-items-center bg-black/60 p-4" onClick={() => setPhoto(null)}>
+          <div className="p-card max-w-3xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={photo}
+              alt={`Photoreal render of a ${room?.kind ?? "room"}`}
+              className="max-h-[70vh] w-full object-cover"
+              onError={(e) => {
+                (e.target as HTMLImageElement).style.display = "none";
+                const n = (e.target as HTMLImageElement).nextElementSibling as HTMLElement | null;
+                if (n) n.style.display = "block";
+              }}
+            />
+            <p className="hidden p-6 text-[13px] text-[var(--p-muted)]">No photoreal render for this room type yet. Use Walk in for the exact 3D room.</p>
+            <div className="flex items-center justify-between gap-3 p-3 text-[12px] text-[var(--p-muted)]">
+              <span>
+                AI render of this room type (Google Flow) · illustrative, not this exact room <Pill tone="accent">AI</Pill>
+              </span>
+              <button className="p-btn h-8" onClick={() => setPhoto(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

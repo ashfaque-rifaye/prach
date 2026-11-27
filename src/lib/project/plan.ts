@@ -1,0 +1,470 @@
+/**
+ * Floor plans. A plan is a stack of floors; each floor is a set of rectangular
+ * rooms in building metres: x from the left outer wall (as seen from the road),
+ * y from the front wall (road side) towards the rear. Doors are wall segments.
+ *
+ * `suggestPlans` lays out 2–3 options for the buildable footprint left after
+ * setbacks. The layouts are simple banded plans (front: living, middle:
+ * kitchen and dining, rear: bedrooms), which is how most Chennai and Indore
+ * plotted houses are drawn.
+ */
+
+export type RoomKind =
+  | "living"
+  | "dining"
+  | "kitchen"
+  | "bedroom"
+  | "toilet"
+  | "stair"
+  | "passage"
+  | "foyer"
+  | "parking"
+  | "courtyard"
+  | "utility"
+  | "pooja"
+  | "shop"
+  | "terrace";
+
+export interface Room {
+  id: string;
+  name: string;
+  kind: RoomKind;
+  x: number;
+  y: number;
+  w: number;
+  d: number;
+}
+
+export interface Seg {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export type FloorUse = "home" | "parking" | "terrace";
+
+export interface Floor {
+  level: number; // 0 = ground / stilt
+  label: string;
+  use: FloorUse;
+  rooms: Room[];
+  doors: Seg[];
+}
+
+export interface Plan {
+  id: string;
+  name: string;
+  summary: string;
+  source: "suggested" | "traced" | "cad";
+  w: number;
+  d: number;
+  floors: Floor[];
+  notes: string[];
+}
+
+export interface Program {
+  bhk: 1 | 2 | 3 | 4;
+  storeys: number; // floors above ground / stilt
+  stilt: boolean;
+  unitsPerFloor: 1 | 2;
+  stairHead: boolean;
+}
+
+export const KIND_LABEL: Record<RoomKind, string> = {
+  living: "Living",
+  dining: "Dining",
+  kitchen: "Kitchen",
+  bedroom: "Bedroom",
+  toilet: "Toilet",
+  stair: "Stair",
+  passage: "Passage",
+  foyer: "Foyer",
+  parking: "Parking",
+  courtyard: "Courtyard",
+  utility: "Utility",
+  pooja: "Pooja",
+  shop: "Shop",
+  terrace: "Open terrace",
+};
+
+export const HABITABLE: RoomKind[] = ["living", "dining", "bedroom", "shop"];
+export const STAIR_W = 2.4; // dog-leg stair core, outer
+export const STAIR_D = 3.0;
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
+
+let uid = 0;
+const nid = (p: string) => `${p}-${(uid++).toString(36)}`;
+
+function room(kind: RoomKind, x: number, y: number, w: number, d: number, name?: string): Room {
+  return { id: nid(kind), kind, name: name ?? KIND_LABEL[kind], x: r2(x), y: r2(y), w: r2(w), d: r2(d) };
+}
+
+type Style = "classic" | "courtyard" | "open";
+
+/** One dwelling unit laid out in the strip [x0, x0 + w] × [0, D]. */
+function layoutUnit(x0: number, w: number, D: number, bhk: number, style: Style, stair: "left" | "right" | "none", mirror: boolean): Room[] {
+  const rooms: Room[] = [];
+  const put = (kind: RoomKind, x: number, y: number, rw: number, rd: number, name?: string) => {
+    if (rw < 0.6 || rd < 0.6) return;
+    const xx = mirror ? x0 + (w - (x - x0) - rw) : x;
+    rooms.push(room(kind, xx, y, rw, rd, name));
+  };
+  const fD = clamp(D * 0.33, 3.6, 5.2);
+  const mD = clamp(D * 0.27, 3.0, 4.0);
+  let rD = D - fD - mD;
+  // Short footprints: shrink the middle band first, then the front.
+  let fd = fD,
+    md = mD;
+  if (rD < 4.0) {
+    const need = 4.0 - rD;
+    const takeM = Math.min(need, md - 2.6);
+    md -= takeM;
+    fd -= Math.min(need - takeM, fd - 3.2);
+    rD = D - fd - md;
+  }
+
+  // ── front band ──
+  let fx = x0;
+  if (stair !== "none") {
+    put("stair", x0, 0, STAIR_W, Math.min(STAIR_D, fd), "Stair");
+    if (fd - STAIR_D >= 0.9) put("foyer", x0, STAIR_D, STAIR_W, fd - STAIR_D, "Foyer");
+    fx = x0 + STAIR_W;
+  }
+  const bedFront = bhk >= 3 && style !== "open" && w >= 9.5;
+  if (bedFront) {
+    const bw = clamp((x0 + w - fx) * 0.45, 2.7, 3.6);
+    put("living", fx, 0, x0 + w - fx - bw, fd, "Living");
+    put("bedroom", x0 + w - bw, 0, bw, fd, `Bedroom ${bhk}`);
+  } else {
+    put("living", fx, 0, x0 + w - fx, fd, style === "open" ? "Living + dining" : "Living");
+  }
+
+  // ── middle band ──
+  const y1 = fd;
+  const kW = clamp(w * 0.36, 2.4, 3.4);
+  const tW = 1.5;
+  const bedMid = bhk >= 3 && !bedFront;
+  if (style === "courtyard") {
+    const cW = clamp(w * 0.28, 2.0, 3.0);
+    put("kitchen", x0, y1, kW, md);
+    put("courtyard", x0 + kW, y1, cW, md, "Courtyard (open to sky)");
+    put(bedMid ? "bedroom" : "dining", x0 + kW + cW, y1, w - kW - cW, md, bedMid ? `Bedroom ${bhk}` : "Dining");
+  } else if (style === "open") {
+    put("kitchen", x0, y1, kW, md, "Open kitchen");
+    if (bedMid) {
+      put("bedroom", x0 + kW, y1, w - kW - tW, md, `Bedroom ${bhk}`);
+      put("toilet", x0 + w - tW, y1, tW, md, "Common toilet");
+    } else {
+      put("utility", x0 + kW, y1, Math.min(1.8, w - kW - tW), md, "Utility");
+      if (w - kW - tW - 1.8 >= 1) put("pooja", x0 + kW + 1.8, y1, w - kW - tW - 1.8, md, "Pooja / store");
+      put("toilet", x0 + w - tW, y1, tW, md, "Common toilet");
+    }
+  } else {
+    put("kitchen", x0, y1, kW, md);
+    if (bedMid) {
+      put("bedroom", x0 + kW, y1, w - kW - tW, md, `Bedroom ${bhk}`);
+    } else {
+      put("dining", x0 + kW, y1, w - kW - tW, md);
+    }
+    put("toilet", x0 + w - tW, y1, tW, md, "Common toilet");
+  }
+
+  // ── rear band: passage then bedrooms ──
+  const pD = 1.0;
+  const y2 = fd + md;
+  put("passage", x0, y2, w, pD, "Passage");
+  const y3 = y2 + pD;
+  // Deep plots: keep bedrooms near 4.5 m deep and use the rest for a family lounge at the back.
+  const rearAll = D - y3;
+  const bD = rearAll > 7.4 ? clamp(rearAll * 0.55, 3.6, 4.8) : rearAll;
+  if (rearAll - bD >= 2.6) put("living", x0, y3 + bD, w, rearAll - bD, "Family lounge");
+  const beds = Math.min(2, bhk); // the rear band holds up to two bedrooms
+  if (beds === 1) {
+    put("bedroom", x0, y3, w - tW, bD, "Bedroom 1");
+    put("toilet", x0 + w - tW, y3, tW, Math.min(bD, 2.4), "Attached toilet");
+    if (bD - 2.4 >= 1) put("utility", x0 + w - tW, y3 + 2.4, tW, bD - 2.4, "Wardrobe");
+  } else {
+    // Toilet between the two bedrooms so each bedroom keeps an outer wall.
+    const bw = (w - tW) / 2;
+    put("bedroom", x0, y3, bw, bD, "Bedroom 1");
+    put("toilet", x0 + bw, y3, tW, Math.min(bD, 2.4), "Attached toilet");
+    if (bD - 2.4 >= 1) put("utility", x0 + bw, y3 + 2.4, tW, bD - 2.4, "Wardrobe");
+    put("bedroom", x0 + bw + tW, y3, bw, bD, "Bedroom 2");
+  }
+  return rooms;
+}
+
+// ── doors ──
+const NEXT: Partial<Record<RoomKind, RoomKind[]>> = {
+  living: ["passage", "foyer", "bedroom"],
+  bedroom: ["passage", "dining", "living", "foyer"],
+  toilet: ["bedroom", "passage", "dining", "utility"],
+  utility: ["bedroom", "kitchen", "passage", "dining"],
+  kitchen: ["dining", "passage", "living", "courtyard", "foyer"],
+  dining: ["living", "passage", "courtyard", "foyer"],
+  passage: ["dining", "living", "courtyard", "kitchen", "foyer", "utility", "pooja"],
+  courtyard: ["dining", "living"],
+  pooja: ["passage", "dining", "living"],
+  foyer: ["living", "stair"],
+  stair: ["foyer", "living", "parking"],
+};
+
+function sharedEdge(a: Room, b: Room): Seg | null {
+  const e = 0.02;
+  // vertical shared edge
+  for (const [xa, xb] of [
+    [a.x + a.w, b.x],
+    [a.x, b.x + b.w],
+  ]) {
+    if (Math.abs(xa - xb) < e) {
+      const y1 = Math.max(a.y, b.y),
+        y2 = Math.min(a.y + a.d, b.y + b.d);
+      if (y2 - y1 > 0.95) return { x1: xa, y1, x2: xa, y2 };
+    }
+  }
+  for (const [ya, yb] of [
+    [a.y + a.d, b.y],
+    [a.y, b.y + b.d],
+  ]) {
+    if (Math.abs(ya - yb) < e) {
+      const x1 = Math.max(a.x, b.x),
+        x2 = Math.min(a.x + a.w, b.x + b.w);
+      if (x2 - x1 > 0.95) return { x1, y1: ya, x2, y2: ya };
+    }
+  }
+  return null;
+}
+
+function doorOn(s: Seg, width: number): Seg {
+  const len = Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+  const wd = Math.min(width, len - 0.3);
+  const mx = (s.x1 + s.x2) / 2,
+    my = (s.y1 + s.y2) / 2;
+  const ux = (s.x2 - s.x1) / len,
+    uy = (s.y2 - s.y1) / len;
+  return { x1: r2(mx - (ux * wd) / 2), y1: r2(my - (uy * wd) / 2), x2: r2(mx + (ux * wd) / 2), y2: r2(my + (uy * wd) / 2) };
+}
+
+export function autoDoors(rooms: Room[], W: number): Seg[] {
+  const doors: Seg[] = [];
+  const done = new Set<string>();
+  for (const a of rooms) {
+    const prefs = NEXT[a.kind];
+    if (!prefs) continue;
+    for (const k of prefs) {
+      const cands = rooms.filter((b) => b !== a && b.kind === k);
+      let hit: { b: Room; s: Seg } | null = null;
+      for (const b of cands) {
+        const s = sharedEdge(a, b);
+        if (s && (!hit || Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > Math.hypot(hit.s.x2 - hit.s.x1, hit.s.y2 - hit.s.y1))) hit = { b, s };
+      }
+      if (hit) {
+        const key = [a.id, hit.b.id].sort().join("|");
+        if (!done.has(key)) {
+          done.add(key);
+          const wide = (a.kind === "dining" && hit.b.kind === "living") || a.kind === "courtyard" || hit.b.kind === "courtyard";
+          doors.push(doorOn(hit.s, wide ? 1.6 : a.kind === "toilet" ? 0.75 : 0.9));
+        }
+        break;
+      }
+    }
+  }
+  // Main entrance: on the front wall of the living room (or foyer / stair).
+  const front = rooms.filter((r) => r.y < 0.02 && ["foyer", "living", "stair"].includes(r.kind)).sort((a, b) => (a.kind === "foyer" ? -1 : b.kind === "foyer" ? 1 : 0));
+  const ent = front.find((r) => r.kind === "living") ?? front[0];
+  if (ent) {
+    const x = ent.kind === "living" ? ent.x + Math.min(1.2, ent.w / 3) : ent.x + ent.w / 2 - 0.5;
+    doors.push({ x1: r2(x), y1: 0, x2: r2(Math.min(x + 1.0, ent.x + ent.w - 0.1)), y2: 0 });
+  }
+  void W;
+  return doors;
+}
+
+function parkingFloor(W: number, D: number, label: string, level: number, central: boolean): Floor {
+  const rooms: Room[] = [];
+  const sx = central ? (W - STAIR_W) / 2 : 0;
+  rooms.push(room("stair", sx, 0, STAIR_W, STAIR_D, "Stair + lift lobby"));
+  if (central) {
+    rooms.push(room("parking", 0, 0, sx, D, "Parking"));
+    rooms.push(room("parking", sx + STAIR_W, 0, W - sx - STAIR_W, D, "Parking"));
+    rooms.push(room("parking", sx, STAIR_D, STAIR_W, D - STAIR_D, "Drive aisle"));
+  } else {
+    rooms.push(room("parking", STAIR_W, 0, W - STAIR_W, D, "Parking"));
+    rooms.push(room("utility", 0, STAIR_D, STAIR_W, Math.min(2.4, D - STAIR_D), "Sump + meters"));
+    if (D - STAIR_D - 2.4 > 1) rooms.push(room("parking", 0, STAIR_D + 2.4, STAIR_W, D - STAIR_D - 2.4, "Two-wheelers"));
+  }
+  return { level, label, use: "parking", rooms, doors: [] };
+}
+
+function terraceFloor(W: number, D: number, level: number, stairX: number): Floor {
+  const rooms = [room("stair", stairX, 0, STAIR_W, STAIR_D, "Stair head room"), room("terrace", 0, 0, W, D, "Open terrace")];
+  return { level, label: "Terrace", use: "terrace", rooms, doors: [] };
+}
+
+export const floorLabel = (level: number, stilt: boolean) => (level === 0 ? (stilt ? "Stilt" : "Ground") : `Floor ${level}`);
+
+function homeFloors(W: number, D: number, prog: Program, style: Style): Floor[] {
+  const floors: Floor[] = [];
+  const total = prog.storeys;
+  const multi = total > 1 || prog.stairHead;
+  const startLevel = prog.stilt ? 1 : 0;
+  if (prog.stilt) floors.push(parkingFloor(W, D, "Stilt parking", 0, prog.unitsPerFloor === 2));
+  for (let i = 0; i < total; i++) {
+    const level = startLevel + i;
+    let rooms: Room[];
+    if (prog.unitsPerFloor === 2) {
+      const sx = (W - STAIR_W) / 2;
+      const lobD = Math.max(1.2, D * 0.2);
+      const core = [room("stair", sx, 0, STAIR_W, STAIR_D, "Stair + lift"), room("foyer", sx, STAIR_D, STAIR_W, lobD, "Lobby")];
+      if (D - STAIR_D - lobD > 1) core.push(room("courtyard", sx, STAIR_D + lobD, STAIR_W, D - STAIR_D - lobD, "Light well"));
+      const left = layoutUnit(0, sx, D, prog.bhk, style, "none", false);
+      const right = layoutUnit(sx + STAIR_W, W - sx - STAIR_W, D, prog.bhk, style, "none", true);
+      const tag = (rs: Room[], u: string) => rs.map((r) => ({ ...r, name: `${r.name}` + (r.kind === "living" ? ` · Flat ${level}${u}` : "") }));
+      rooms = [...core, ...tag(left, "A"), ...tag(right, "B")];
+    } else {
+      rooms = layoutUnit(0, W, D, prog.bhk, style, multi ? "left" : "none", false);
+    }
+    floors.push({ level, label: floorLabel(level, prog.stilt), use: "home", rooms, doors: autoDoors(rooms, W) });
+  }
+  if (prog.stairHead) {
+    const stairX = prog.unitsPerFloor === 2 ? (W - STAIR_W) / 2 : 0;
+    floors.push(terraceFloor(W, D, startLevel + total, stairX));
+  }
+  return floors;
+}
+
+/** A sensible depth for the brief; deeper footprints leave a rear garden instead. */
+export function idealDepth(prog: Program) {
+  if (prog.unitsPerFloor === 2) return Infinity; // flats: builders use the full envelope
+  return ({ 1: 11.5, 2: 15, 3: 17.5, 4: 19 } as const)[prog.bhk] + (prog.storeys > 1 || prog.stairHead ? 0.5 : 0);
+}
+
+/** Short footprints (under ~12.5 m deep): two rows instead of three bands. */
+function compactUnit(W: number, D: number, bhk: number, stair: boolean, mirror: boolean): Room[] {
+  const rooms: Room[] = [];
+  const put = (kind: RoomKind, x: number, y: number, rw: number, rd: number, name?: string) => {
+    if (rw < 0.6 || rd < 0.6) return;
+    rooms.push(room(kind, mirror ? W - x - rw : x, y, rw, rd, name));
+  };
+  const a = clamp(D * 0.44, 3.4, 4.4);
+  let x = 0;
+  if (stair) {
+    put("stair", 0, 0, STAIR_W, Math.min(STAIR_D, a));
+    if (a - STAIR_D >= 0.9) put("foyer", 0, STAIR_D, STAIR_W, a - STAIR_D, "Foyer");
+    x = STAIR_W;
+  }
+  const kW = clamp((W - x) * 0.42, 2.2, 3.0);
+  put("kitchen", x, 0, kW, a, "Kitchen");
+  put("living", x + kW, 0, W - x - kW, a, "Living + dining");
+  put("passage", 0, a, W, 1.0, "Passage");
+  const y = a + 1.0;
+  const bd = D - y;
+  const tW = 1.5;
+  if (bhk >= 2) {
+    const bw = (W - tW) / 2;
+    put("bedroom", 0, y, bw, bd, "Bedroom 1");
+    put("toilet", bw, y, tW, Math.min(bd, 2.4), "Toilet");
+    if (bd - 2.4 >= 1) put("utility", bw, y + 2.4, tW, bd - 2.4, "Wash");
+    put("bedroom", bw + tW, y, bw, bd, "Bedroom 2");
+  } else {
+    put("bedroom", 0, y, W - tW - 2.4, bd, "Bedroom 1");
+    put("toilet", W - tW - 2.4, y, tW, Math.min(bd, 2.4), "Toilet");
+    put("utility", W - 2.4, y, 2.4, bd, "Study / store");
+  }
+  return rooms;
+}
+
+export function suggestPlans(W: number, D: number, prog: Program): Plan[] {
+  const w = r2(W),
+    d = r2(D);
+  if (d < 12.5 && prog.unitsPerFloor === 1) {
+    return [false, true].map((mirror, i) => {
+      const floors: Floor[] = [];
+      const start = prog.stilt ? 1 : 0;
+      if (prog.stilt) floors.push(parkingFloor(w, d, "Stilt parking", 0, false));
+      for (let k = 0; k < prog.storeys; k++) {
+        const rooms = compactUnit(w, d, prog.bhk, prog.storeys > 1 || prog.stairHead, mirror);
+        floors.push({ level: start + k, label: floorLabel(start + k, prog.stilt), use: "home", rooms, doors: autoDoors(rooms, w) });
+      }
+      if (prog.stairHead) floors.push(terraceFloor(w, d, start + prog.storeys, mirror ? w - STAIR_W : 0));
+      return { id: `suggest-compact-${i}`, name: i ? "Option B · Compact, stair on the right" : "Option A · Compact, stair on the left", summary: "Two rows for a short footprint: living, kitchen and stair at the front; bedrooms at the back.", source: "suggested" as const, w, d, floors, notes: [] };
+    });
+  }
+  const opts: { style: Style; name: string; summary: string }[] = [
+    { style: "classic", name: "Option A · Classic", summary: "Living at the front, kitchen and dining in the middle, bedrooms at the quiet rear." },
+    { style: "courtyard", name: "Option B · Courtyard", summary: "An open-to-sky courtyard in the middle brings light and cross-ventilation to every room." },
+    { style: "open", name: "Option C · Open plan", summary: "One open living, dining and kitchen space, with a pooja / store and utility." },
+  ];
+  return opts.map((o, i) => {
+    const floors = homeFloors(w, d, prog, o.style);
+    return { id: `suggest-${o.style}-${i}`, name: o.name, summary: o.summary, source: "suggested", w, d, floors, notes: [] };
+  });
+}
+
+export const roomArea = (r: Room) => r.w * r.d;
+export function floorArea(f: Floor) {
+  return f.rooms.filter((r) => r.kind !== "terrace").reduce((s, r) => s + roomArea(r), 0);
+}
+
+/** Built-up area counted for FSI: every covered floor plus the stair head. */
+export function builtUp(plan: Plan) {
+  return plan.floors.reduce((s, f) => s + (f.use === "terrace" ? f.rooms.filter((r) => r.kind === "stair").reduce((a, r) => a + roomArea(r), 0) : plan.w * plan.d), 0);
+}
+
+/** Grow a room into its biggest neighbour across one shared wall by `by` metres. */
+export function growRoom(plan: Plan, floorLevel: number, roomId: string, needW: number, needArea: number): Plan | null {
+  const q: Plan = structuredClone(plan);
+  const f = q.floors.find((x) => x.level === floorLevel);
+  if (!f) return null;
+  const a = f.rooms.find((r) => r.id === roomId);
+  if (!a) return null;
+  const tryMove = (axis: "x" | "y") => {
+    const short = axis === "x" ? a.w : a.d;
+    let by = Math.max(0, needW - Math.min(a.w, a.d));
+    if (short * (axis === "x" ? a.d : a.w) < needArea) by = Math.max(by, needArea / (axis === "x" ? a.d : a.w) - short);
+    if (by <= 0) return false;
+    by = r2(by + 0.05);
+    for (const b of f.rooms) {
+      if (b === a || b.kind === "stair" || b.kind === "terrace") continue;
+      if (axis === "x") {
+        const fullSpan = Math.abs(b.y - a.y) < 0.02 && Math.abs(b.d - a.d) < 0.02;
+        if (!fullSpan || b.w - by < 1.2) continue;
+        if (Math.abs(a.x + a.w - b.x) < 0.02) {
+          a.w = r2(a.w + by);
+          b.x = r2(b.x + by);
+          b.w = r2(b.w - by);
+          return true;
+        }
+        if (Math.abs(b.x + b.w - a.x) < 0.02) {
+          b.w = r2(b.w - by);
+          a.x = r2(a.x - by);
+          a.w = r2(a.w + by);
+          return true;
+        }
+      } else {
+        const fullSpan = Math.abs(b.x - a.x) < 0.02 && Math.abs(b.w - a.w) < 0.02;
+        if (!fullSpan || b.d - by < 1.2) continue;
+        if (Math.abs(a.y + a.d - b.y) < 0.02) {
+          a.d = r2(a.d + by);
+          b.y = r2(b.y + by);
+          b.d = r2(b.d - by);
+          return true;
+        }
+        if (Math.abs(b.y + b.d - a.y) < 0.02) {
+          b.d = r2(b.d - by);
+          a.y = r2(a.y - by);
+          a.d = r2(a.d + by);
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  const ok = a.w <= a.d ? tryMove("x") || tryMove("y") : tryMove("y") || tryMove("x");
+  if (!ok) return null;
+  f.doors = autoDoors(f.rooms, q.w);
+  return q;
+}
