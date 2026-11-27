@@ -14,7 +14,19 @@ export const MEDIA = {
   houseBuilt: "/media/prach-house-built.jpg",
   houseSanctioned: "/media/prach-house-sanctioned.jpg",
   reveal: "/media/prach-reveal.mp4",
+  orbit: "/media/prach-orbit.mp4",
+  timelapse: "/media/prach-timelapse.mp4",
 } as const;
+
+/** Four matched camera views of the sample house, as sanctioned and as built (AI illustrations). */
+export const VIEW_KEYS = ["aerial", "front", "side", "rear"] as const;
+export type ViewKey = (typeof VIEW_KEYS)[number];
+export const VIEWS_MEDIA: Record<ViewKey, { sanctioned: string; built: string; label: string }> = {
+  aerial: { sanctioned: "/media/views/sanctioned-aerial.jpg", built: "/media/views/built-aerial.jpg", label: "Aerial" },
+  front: { sanctioned: "/media/views/sanctioned-front.jpg", built: "/media/views/built-front.jpg", label: "Front" },
+  side: { sanctioned: "/media/views/sanctioned-side.jpg", built: "/media/views/built-side.jpg", label: "Side" },
+  rear: { sanctioned: "/media/views/sanctioned-rear.jpg", built: "/media/views/built-rear.jpg", label: "Rear" },
+};
 
 const cache = new Map<string, Promise<boolean>>();
 

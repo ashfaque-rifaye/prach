@@ -45,7 +45,8 @@ import { buildObservation } from "@/lib/observe";
 import { evaluate, summarize } from "@/lib/rules/engine";
 import { sha256, download } from "@/lib/evidence";
 import { newId, saveInspection } from "@/lib/store";
-import { MEDIA, useMedia } from "@/lib/media";
+import { MEDIA, VIEWS_MEDIA, useMedia } from "@/lib/media";
+import { ViewCompare } from "@/components/ViewCompare";
 import type { Check as RuleCheck, Inspection, Permit } from "@/lib/types";
 import { CompareSlider } from "@/components/CompareSlider";
 import { Logo, Ring } from "@/components/ui";
@@ -851,6 +852,7 @@ function DesignPanel({ proposal, feas, setProposal, onFix, onNext, onFocus }: { 
 
 function VerdictPanel({ feas, onFocus, highlight, onFix, onIssue, onBack }: { feas: Feasibility; onFocus: (c: FeasCheck) => void; highlight: Highlight; onFix: () => void; onIssue: () => void; onBack: () => void }) {
   const hasArt = useMedia(MEDIA.houseSanctioned);
+  const hasViews = useMedia(VIEWS_MEDIA.aerial.sanctioned);
   const [open, setOpen] = useState<string | null>(null);
   const head =
     feas.verdict === "approvable"
@@ -919,11 +921,15 @@ function VerdictPanel({ feas, onFocus, highlight, onFix, onIssue, onBack }: { fe
           </li>
         ))}
       </ul>
-      {hasArt && (
-        <figure className="overflow-hidden rounded-2xl ring-1 ring-white/10">
-          <img src={MEDIA.houseSanctioned} alt="AI illustration of a sanctioned G+1 house" className="aspect-video w-full object-cover" />
-          <figcaption className="px-3 py-2 text-[11px] text-faint">AI illustration of the sanctioned design · Google Flow</figcaption>
-        </figure>
+      {hasViews ? (
+        <ViewCompare mode="sanctioned" />
+      ) : (
+        hasArt && (
+          <figure className="overflow-hidden rounded-2xl ring-1 ring-white/10">
+            <img src={MEDIA.houseSanctioned} alt="AI illustration of a sanctioned G+1 house" className="aspect-video w-full object-cover" />
+            <figcaption className="px-3 py-2 text-[11px] text-faint">AI illustration of the sanctioned design · Google Flow</figcaption>
+          </figure>
+        )
       )}
       <div className="grid grid-cols-[auto_1fr] gap-2">
         <button onClick={onBack} className="btn-ghost justify-center text-[13px]">
@@ -946,6 +952,7 @@ function VerdictPanel({ feas, onFocus, highlight, onFix, onIssue, onBack }: { fe
 function SanctionPanel({ permit, feas, onNext }: { permit: Permit; feas: Feasibility; onNext: () => void }) {
   const [hash, setHash] = useState("");
   const [qr, setQr] = useState("");
+  const hasOrbit = useMedia(MEDIA.orbit);
   const url = useMemo(() => (typeof window === "undefined" ? "" : `${window.location.origin}/inspect?permit=${encodePermit(permit)}`), [permit]);
   useEffect(() => {
     sha256(JSON.stringify(permit)).then(setHash);
@@ -981,6 +988,12 @@ function SanctionPanel({ permit, feas, onNext }: { permit: Permit; feas: Feasibi
           SHA-256 {hash}
         </p>
       </motion.div>
+      {hasOrbit && (
+        <figure className="overflow-hidden rounded-2xl ring-1 ring-white/10">
+          <video src={MEDIA.orbit} autoPlay muted loop playsInline className="aspect-video w-full object-cover" />
+          <figcaption className="px-3 py-2 text-[11px] text-faint">AI illustration of the sanctioned design · Google Flow</figcaption>
+        </figure>
+      )}
       <div className="flex items-center gap-3 rounded-2xl bg-white/[.04] p-3 ring-1 ring-white/[.08]">
         {qr ? <img src={qr} alt="QR code to start the walk-around on a phone" className="h-[112px] w-[112px] rounded-xl" /> : <div className="h-[112px] w-[112px] rounded-xl bg-white/10" />}
         <div className="text-[12.5px] leading-snug text-muted">
@@ -1010,7 +1023,9 @@ type WalkPhase = "idle" | "photos" | "models" | "rules" | "done";
 function InspectPanel({ permit, inspection, ghost, setGhost, onDone, onFocus }: { permit: Permit; inspection: Inspection | null; ghost: number; setGhost: (v: number) => void; onDone: (i: Inspection) => void; onFocus: (c: { target?: Highlight | string }) => void }) {
   const [phase, setPhase] = useState<WalkPhase>(inspection ? "done" : "idle");
   const hasArt = useMedia(MEDIA.houseBuilt, MEDIA.houseSanctioned);
+  const hasViews = useMedia(VIEWS_MEDIA.aerial.sanctioned, VIEWS_MEDIA.aerial.built);
   const hasReveal = useMedia(MEDIA.reveal);
+  const hasLapse = useMedia(MEDIA.timelapse);
   const run = async () => {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     setPhase("photos");
@@ -1108,13 +1123,22 @@ function InspectPanel({ permit, inspection, ghost, setGhost, onDone, onFocus }: 
           </li>
         ))}
       </ul>
-      {hasArt && (
-        <div className="overflow-hidden rounded-2xl ring-1 ring-white/10">
-          <CompareSlider before={MEDIA.houseSanctioned} after={MEDIA.houseBuilt} beforeLabel="Sanctioned" afterLabel="As built" aspect="16 / 9" />
-          <p className="px-3 py-2 text-[11px] text-faint">AI illustration · drag to compare</p>
-        </div>
+      {hasViews ? (
+        <ViewCompare mode="compare" />
+      ) : (
+        hasArt && (
+          <div className="overflow-hidden rounded-2xl ring-1 ring-white/10">
+            <CompareSlider before={MEDIA.houseSanctioned} after={MEDIA.houseBuilt} beforeLabel="Sanctioned" afterLabel="As built" aspect="16 / 9" />
+            <p className="px-3 py-2 text-[11px] text-faint">AI illustration · drag to compare</p>
+          </div>
+        )
       )}
-      {hasReveal && <video src={MEDIA.reveal} autoPlay muted loop playsInline className="aspect-video w-full rounded-2xl object-cover ring-1 ring-white/10" />}
+      {(hasLapse || hasReveal) && (
+        <figure className="overflow-hidden rounded-2xl ring-1 ring-white/10">
+          <video src={hasLapse ? MEDIA.timelapse : MEDIA.reveal} autoPlay muted loop playsInline className="aspect-video w-full object-cover" />
+          <figcaption className="px-3 py-2 text-[11px] text-faint">AI illustration · 18 months in 8 seconds</figcaption>
+        </figure>
+      )}
       <Link href={`/memo/${inspection.id}`} className="btn-primary w-full justify-center">
         Open the rule-cited memo <ArrowRight size={17} />
       </Link>

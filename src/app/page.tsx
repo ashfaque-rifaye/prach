@@ -7,6 +7,7 @@ import { ArrowRight, Camera, Globe2, FileCheck2, Layers3, PlayCircle, ScrollText
 import { CountUp, Glass, Logo, Ring, fadeUp, stagger } from "@/components/ui";
 import { MemoRow } from "@/components/MemoRow";
 import { StreetShowcase } from "@/components/StreetShowcase";
+import { MEDIA, useMedia } from "@/lib/media";
 import { listInspections } from "@/lib/store";
 import type { Inspection } from "@/lib/types";
 import { RULES } from "@/lib/rules/packs";
@@ -105,6 +106,38 @@ export default function Home() {
         </motion.section>
       </div>
 
+      {/* Studio teaser */}
+      <motion.section variants={fadeUp}>
+        <Link href="/studio" className="group block">
+          <Glass strong className="grid overflow-hidden p-1.5 lg:grid-cols-[1.1fr_1fr]">
+            <div className="relative overflow-hidden rounded-[22px]">
+              <StudioTeaserMedia />
+            </div>
+            <div className="flex flex-col justify-center p-6 sm:p-8">
+              <p className="eyebrow">New · Prach Studio</p>
+              <h2 className="mt-3 text-[28px] font-semibold leading-tight tracking-[-0.03em] sm:text-[34px]">
+                Plan, sanction and inspect
+                <span className="font-serif font-normal italic text-brand"> on the real city.</span>
+              </h2>
+              <p className="mt-3 max-w-[44ch] text-[14px] leading-relaxed text-muted">
+                Drop a pin anywhere in India. Prach flies in over Google&apos;s 3D terrain, raises the street from OpenStreetMap, tests your building against TN CDBR 2019 rule by rule, issues the permit, then checks the as-built house against it.
+              </p>
+              <ul className="mt-5 grid grid-cols-2 gap-2 text-[12.5px] text-muted">
+                {["Live site read", "Feasibility score", "Make-it-compliant", "Permit + QR hand-off", "Sun & shadow study", "As-built ghost overlay"].map((t) => (
+                  <li key={t} className="flex items-center gap-2">
+                    <span className="h-1.5 w-1.5 rounded-full bg-mint shadow-[0_0_8px_var(--mint)]" />
+                    {t}
+                  </li>
+                ))}
+              </ul>
+              <span className="btn-primary mt-6 w-fit">
+                <Globe2 size={18} /> Open the studio <ArrowRight size={18} className="transition group-hover:translate-x-1" />
+              </span>
+            </div>
+          </Glass>
+        </Link>
+      </motion.section>
+
       {/* Street twin */}
       <motion.section variants={fadeUp}>
         <div className="mb-3 mt-2 flex items-end justify-between gap-3 px-1">
@@ -163,5 +196,17 @@ export default function Home() {
         )}
       </motion.section>
     </motion.div>
+  );
+}
+
+function StudioTeaserMedia() {
+  const hasOrbit = useMedia(MEDIA.orbit);
+  return hasOrbit ? (
+    <>
+      <video src={MEDIA.orbit} autoPlay muted loop playsInline className="aspect-video h-full w-full object-cover" />
+      <span className="pointer-events-none absolute bottom-3 left-3 rounded-full bg-black/55 px-2.5 py-1 font-mono text-[10px] text-white/80 backdrop-blur">AI illustration · Google Flow</span>
+    </>
+  ) : (
+    <div className="aspect-video h-full w-full bg-[radial-gradient(circle_at_30%_30%,#8c6cff55,transparent_60%),radial-gradient(circle_at_70%_70%,#45e0ea44,transparent_60%)]" />
   );
 }

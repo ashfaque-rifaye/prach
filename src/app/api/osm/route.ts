@@ -6,7 +6,8 @@ import { NextResponse, type NextRequest } from "next/server";
  * caches answers per ~10 m cell. Data © OpenStreetMap contributors (ODbL).
  */
 
-const MIRRORS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+const MIRRORS = ["https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+export const maxDuration = 60;
 const RADIUS_M = 140;
 const cache = new Map<string, { at: number; body: string }>();
 const TTL = 6 * 3600_000;
@@ -30,14 +31,14 @@ export async function GET(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   if (limited(ip)) return NextResponse.json({ error: "Too many site reads, wait a minute" }, { status: 429 });
 
-  const q = `[out:json][timeout:20];(way["building"](around:${RADIUS_M},${lat},${lng});way["highway"](around:${RADIUS_M},${lat},${lng}););out tags geom;`;
+  const q = `[out:json][timeout:14];(way["building"](around:${RADIUS_M},${lat},${lng});way["highway"](around:${RADIUS_M},${lat},${lng}););out tags geom;`;
   for (const url of MIRRORS) {
     try {
       const r = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "prach-studio/0.2 (building permit feasibility demo)" },
         body: new URLSearchParams({ data: q }),
-        signal: AbortSignal.timeout(22_000),
+        signal: AbortSignal.timeout(15_000),
         cache: "no-store",
       });
       if (!r.ok) continue;

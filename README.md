@@ -75,6 +75,23 @@ Without an API key the app runs in **demo mode**: the demo walk-around uses draw
 facades and model answers recorded in the live JSON shape, clearly labelled. Live inspections
 without a key still run; vision checks go to a person and tape checks are evaluated.
 
+## Prach Studio (`/studio`)
+
+One full-screen canvas for the whole life of a building permit:
+
+1. **Locate**: search any address in India (Google Places, proxied server-side), use GPS, tap a plot, or pick a hero plot. The camera flies in from orbit over Google Photorealistic 3D Tiles, rendered with CesiumJS.
+2. **Site scan**: street level comes from Google's terrain. Footprints and streets come from OpenStreetMap (Overpass, with mirror fallback and a cache; hero plots are cached in `public/osm/`). Prach finds the footprint you tapped, the street it fronts, the road width (OSM width, then lanes, then a class default) and neighbour heights (OSM height, then levels, then an estimate, always labelled). It then raises the neighbourhood in 3D.
+3. **Design**: floors, stilt, use, units, rooftop and setbacks. The building, the legal envelope and the setback strips update live, and broken rules turn rose. "Make it compliant" applies the smallest set of fixes.
+4. **Feasibility**: a deterministic TN CDBR 2019 check (height, floors, front/rear/side setbacks, FSI 2.0, the 35(1)(b) band and its 9 m road, the self-certified route), plus airport (AAI height NOC zone) and CRZ flags. Every row cites its clause.
+5. **Sanction**: the permit is issued with a SHA-256 fingerprint and a QR code that opens the phone walk-around with that permit loaded.
+6. **As-built**: the walk-around result is drawn over a cyan ghost of the sanctioned building, with deviation tags and four matched AI views to compare.
+
+Extras: a sun and shadow study (21 Dec, any hour), orbit, aerial, front, side, rear, plan and street views, and "site cleared" (the existing ground is clipped out of the plot).
+
+**What is real and what is not.** Google's photoreal tiles have no building heights in India; they are imagery on terrain. So footprints and roads are mapped facts, and heights marked "estimate" are guesses from footprint size. Plot boundaries are inferred from the footprint, not from a survey. All permits, owners and as-built results in the studio are samples.
+
+Environment: `NEXT_PUBLIC_GOOGLE_MAPS_KEY` (Map Tiles API, used in the browser: restrict it by HTTP referrer) and `GOOGLE_MAPS_KEY` (Places API (New), server-side).
+
 ## Real-time twin and illustrations
 
 - **Street twin (home):** 16 synthetic plots in three.js. Cyan glass is what was sanctioned,
@@ -88,6 +105,8 @@ without a key still run; vision checks go to a person and tape checks are evalua
   in `public/media/`; each one is optional and the app falls back to the live twin.
 
 ## Stack
+
+CesiumJS 1.147 (Google Photorealistic 3D Tiles), OpenStreetMap via Overpass, Google Places API (New).
 
 Next.js 16 (App Router, PWA manifest) · React 19 · Tailwind 4 · Motion · three.js · Anthropic
 TypeScript SDK (structured outputs via Zod; Claude Fable 5.2 proposes, Claude Opus 5.5 verifies,
