@@ -1,26 +1,299 @@
 @import "tailwindcss";
 
+/* ───────────────────────── Prach design tokens: "Saffron Aurora" ───────────────────────── */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #05060e;
+  --bg-2: #0a0c1c;
+  --ink: #f4f3ff;
+  --muted: #a6a9cc;
+  --faint: #6d7196;
+
+  --glass: rgba(255, 255, 255, 0.055);
+  --glass-2: rgba(255, 255, 255, 0.09);
+  --glass-3: rgba(255, 255, 255, 0.14);
+  --stroke: rgba(255, 255, 255, 0.11);
+  --stroke-hi: rgba(255, 255, 255, 0.32);
+
+  --saffron: #ffa24a;
+  --amber: #ffc76b;
+  --rose: #ff5c84;
+  --violet: #8c6cff;
+  --indigo: #5b5cf6;
+  --cyan: #45e0ea;
+  --mint: #3df0b2;
+
+  --pass: var(--mint);
+  --dev: var(--rose);
+  --review: var(--amber);
+
+  --brand: linear-gradient(115deg, #ffb46b 0%, #ff6a8c 38%, #8c6cff 72%, #45e0ea 100%);
+  --radius: 26px;
+  --shadow-glass: 0 1px 0 0 rgba(255, 255, 255, 0.08) inset, 0 24px 60px -20px rgba(0, 0, 0, 0.7), 0 8px 24px -12px rgba(20, 10, 60, 0.6);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-bg: var(--bg);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-saffron: var(--saffron);
+  --color-amber: var(--amber);
+  --color-rose: var(--rose);
+  --color-violet: var(--violet);
+  --color-cyan: var(--cyan);
+  --color-mint: var(--mint);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-serif: var(--font-instrument-serif);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+html {
+  color-scheme: dark;
+  background: var(--bg);
+}
+
+/* body stays transparent: the fixed aurora sits at z-index -10 and an in-flow
+   body background would paint over it. html carries the base colour. */
+body {
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: hidden;
+}
+
+/* Grid children may shrink below their content (horizontal scrollers inside). */
+.grid > * {
+  min-width: 0;
+}
+
+::selection {
+  background: rgba(255, 106, 140, 0.35);
+}
+
+/* ───────────────────────── Glass ───────────────────────── */
+/* In the components layer so Tailwind utilities (absolute, padding…) still win. */
+@layer components {
+.glass {
+  position: relative;
+  background: linear-gradient(160deg, var(--glass-2), var(--glass) 40%, rgba(255, 255, 255, 0.025));
+  backdrop-filter: blur(28px) saturate(170%);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-glass);
+  isolation: isolate;
+}
+/* Gradient hairline border with a bright specular top edge. */
+.glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(170deg, var(--stroke-hi), var(--stroke) 30%, rgba(255, 255, 255, 0.04) 65%, rgba(255, 255, 255, 0.14));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 1;
+}
+/* Soft light sheen across the top third: the "liquid" read. */
+.glass::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 55%;
+  border-radius: inherit;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  background: radial-gradient(120% 90% at 50% -30%, rgba(255, 255, 255, 0.12), transparent 60%);
+  pointer-events: none;
+  z-index: 0;
+}
+.glass > * {
+  position: relative;
+  z-index: 2;
+}
+.glass-strong {
+  background: linear-gradient(160deg, var(--glass-3), var(--glass-2) 45%, rgba(255, 255, 255, 0.04));
+}
+.glass-pill {
+  border-radius: 999px;
+}
+
+.text-brand {
+  background: var(--brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.bg-brand {
+  background: var(--brand);
+}
+
+.btn-primary {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  height: 54px;
+  padding: 0 1.5rem;
+  border-radius: 999px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #120a1e;
+  background: var(--brand);
+  background-size: 160% 100%;
+  box-shadow: 0 10px 40px -10px rgba(255, 106, 140, 0.65), 0 1px 0 rgba(255, 255, 255, 0.6) inset;
+  transition: background-position 0.6s ease, transform 0.2s ease, box-shadow 0.3s ease;
+}
+.btn-primary:hover {
+  background-position: 100% 0;
+  box-shadow: 0 14px 50px -10px rgba(140, 108, 255, 0.7), 0 1px 0 rgba(255, 255, 255, 0.6) inset;
+}
+.btn-primary:active {
+  transform: scale(0.97);
+}
+.btn-primary:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 48px;
+  padding: 0 1.15rem;
+  border-radius: 999px;
+  font-weight: 550;
+  color: var(--ink);
+  background: var(--glass-2);
+  border: 1px solid var(--stroke);
+  backdrop-filter: blur(20px);
+  transition: background 0.2s, transform 0.2s;
+}
+.btn-ghost:hover {
+  background: var(--glass-3);
+}
+.btn-ghost:active {
+  transform: scale(0.97);
+}
+
+.field {
+  width: 100%;
+  height: 50px;
+  padding: 0 1rem;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--stroke);
+  color: var(--ink);
+  font-size: 15px;
+  outline: none;
+  transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
+}
+.field:focus {
+  border-color: rgba(140, 108, 255, 0.7);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 0 4px rgba(140, 108, 255, 0.18);
+}
+select.field {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 20px) 22px, calc(100% - 15px) 22px;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+.label {
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  margin-bottom: 6px;
+  display: block;
+}
+
+.eyebrow {
+  font-family: var(--font-geist-mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+}
+
+/* ───────────────────────── Motion helpers ───────────────────────── */
+@keyframes drift {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  33% { transform: translate3d(6vw, -4vh, 0) scale(1.08); }
+  66% { transform: translate3d(-5vw, 5vh, 0) scale(0.94); }
+  100% { transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes scan {
+  0% { transform: translateY(-10%); opacity: 0; }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { transform: translateY(110%); opacity: 0; }
+}
+@keyframes shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+@keyframes pulse-ring {
+  0% { transform: scale(0.85); opacity: 0.7; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+.shimmer {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.12), transparent);
+  background-size: 200% 100%;
+  animation: shimmer 1.8s linear infinite;
+}
+.scanline {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.scanline::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 32%;
+  background: linear-gradient(180deg, transparent, rgba(69, 224, 234, 0.12) 70%, rgba(69, 224, 234, 0.85) 98%, transparent);
+  animation: scan 2.2s cubic-bezier(0.6, 0, 0.4, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* ───────────────────────── Print: the memo becomes paper ───────────────────────── */
+@media print {
+  @page { size: A4; margin: 14mm; }
+  html, body { background: #fff !important; color: #111 !important; }
+  .no-print { display: none !important; }
+  .print-sheet { color: #111 !important; }
+  .print-sheet .glass {
+    background: #fff !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    border: 1px solid #ddd;
+    break-inside: avoid;
+  }
+  .print-sheet .glass::before, .print-sheet .glass::after { display: none; }
+  .print-sheet .text-muted, .print-sheet .text-faint { color: #555 !important; }
+  .print-sheet .text-ink { color: #111 !important; }
+  .print-sheet .text-brand { color: #c2185b !important; background: none; -webkit-text-fill-color: #c2185b; }
 }

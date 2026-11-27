@@ -1,69 +1,164 @@
-import Image from "next/image";
+"use client";
+
+import Link from "next/link";
+import { motion } from "motion/react";
+import { useEffect, useState } from "react";
+import { ArrowRight, Camera, FileCheck2, Layers3, PlayCircle, ScrollText, ShieldCheck, Sparkles } from "lucide-react";
+import { CountUp, Glass, Logo, Ring, fadeUp, stagger } from "@/components/ui";
+import { MemoRow } from "@/components/MemoRow";
+import { StreetShowcase } from "@/components/StreetShowcase";
+import { listInspections } from "@/lib/store";
+import type { Inspection } from "@/lib/types";
+import { RULES } from "@/lib/rules/packs";
+
+const STEPS = [
+  { icon: ScrollText, title: "Load the permit", body: "Floors, height, setbacks and use from the sanctioned plan." },
+  { icon: Camera, title: "Walk around", body: "Six guided photos with GPS, time and a SHA-256 fingerprint each." },
+  { icon: Layers3, title: "Two models, then rules", body: "Fable 5.2 proposes, Opus 5.5 re-checks blind, code applies the rule table." },
+  { icon: FileCheck2, title: "A person signs", body: "Rule-cited memo. Disagreements go to a human, never a guess." },
+];
 
 export default function Home() {
+  const [recent, setRecent] = useState<Inspection[]>([]);
+  const [live, setLive] = useState<boolean | null>(null);
+  useEffect(() => {
+    listInspections().then(setRecent);
+    fetch("/api/analyze")
+      .then((r) => r.json())
+      .then((d) => setLive(!!d.live))
+      .catch(() => setLive(false));
+  }, []);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <motion.div variants={stagger(0.08)} initial="hidden" animate="show" className="space-y-5">
+      <motion.header variants={fadeUp} className="flex items-center justify-between pt-2">
+        <Logo />
+        <span className="glass glass-pill flex items-center gap-2 px-3 py-1.5 text-xs text-muted">
+          <span className="h-1.5 w-1.5 rounded-full" style={{ background: live ? "var(--mint)" : "var(--amber)", boxShadow: `0 0 10px ${live ? "var(--mint)" : "var(--amber)"}` }} />
+          {live === null ? "Checking…" : live ? "Live models" : "Demo mode"}
+        </span>
+      </motion.header>
+
+      <div className="grid gap-5 lg:grid-cols-[1.35fr_1fr]">
+        {/* Hero */}
+        <motion.section variants={fadeUp}>
+          <Glass strong className="overflow-hidden p-6 sm:p-9">
+            <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full opacity-60 blur-3xl" style={{ background: "radial-gradient(circle, #ff6a8c, transparent 65%)" }} />
+            <p className="eyebrow flex items-center gap-2">
+              <Sparkles size={13} className="text-saffron" /> Proof
+              <span className="font-serif text-[15px] normal-case tracking-normal text-ink/80 italic">pramāṇa</span> + check
+            </p>
+            <h1 className="mt-4 text-[40px] font-semibold leading-[1.02] tracking-[-0.035em] sm:text-[58px]">
+              Was it built
+              <br />
+              <span className="font-serif text-[46px] font-normal italic tracking-[-0.02em] text-brand sm:text-[66px]">the way it was sanctioned?</span>
+            </h1>
+            <p className="mt-5 max-w-[46ch] text-[15.5px] leading-relaxed text-muted">
+              Walk around a building with your phone. Prach checks it against its permit and the state building rules, and hands you a memo that cites the exact rule each deviation breaks.
+            </p>
+            <div className="mt-7 flex flex-wrap gap-3">
+              <Link href="/inspect" className="btn-primary">
+                Start an inspection <ArrowRight size={18} />
+              </Link>
+              <Link href="/inspect?demo=1" className="btn-ghost">
+                <PlayCircle size={18} /> Run the demo
+              </Link>
+            </div>
+            <div className="mt-8 flex flex-wrap gap-x-5 gap-y-2 text-xs text-faint">
+              <span className="flex items-center gap-1.5"><ShieldCheck size={14} /> Triage evidence, not an enforcement order</span>
+              <span className="flex items-center gap-1.5"><Layers3 size={14} /> TN CDBR 2019 · MP BVN 2012 (partial)</span>
+            </div>
+          </Glass>
+        </motion.section>
+
+        {/* The audit number */}
+        <motion.section variants={fadeUp}>
+          <Glass className="flex h-full flex-col p-6 sm:p-7">
+            <p className="eyebrow">Madhya Pradesh · 2018–21</p>
+            <div className="mt-5 flex items-center gap-5">
+              <Ring
+                value={0.51}
+                tone="rose"
+                size={128}
+                label={<span className="text-[30px] font-semibold tracking-tight"><CountUp to={51} />%</span>}
+                sub={<span className="text-[10.5px] text-muted">deviated</span>}
+              />
+              <div>
+                <div className="text-[34px] font-semibold leading-none tracking-tight">
+                  <CountUp to={2} />
+                  <span className="text-muted"> / </span>
+                  <CountUp to={33018} duration={2} />
+                </div>
+                <p className="mt-2 text-sm leading-snug text-muted">building permissions were inspected after approval.</p>
+              </div>
+            </div>
+            <p className="mt-5 text-[13px] leading-relaxed text-muted">
+              Of 185 buildings auditors physically checked, <span className="text-ink">95 broke their permit</span>: missing fire-tender space, basement changes, extra floors (G+13 on a G+10 sanction).
+            </p>
+            <a href={RULES.cag_mp.source} target="_blank" rel="noreferrer" className="mt-auto pt-5 text-xs text-faint underline decoration-white/20 underline-offset-4 hover:text-muted">
+              Source: CAG Report No. 5 of 2025
+            </a>
+          </Glass>
+        </motion.section>
+      </div>
+
+      {/* Street twin */}
+      <motion.section variants={fadeUp}>
+        <div className="mb-3 mt-2 flex items-end justify-between gap-3 px-1">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">A street, X-rayed against its permits</h2>
+            <p className="text-[13px] text-muted">Cyan is what was sanctioned. Rose is what was built outside it. Hover any house.</p>
+          </div>
+          <span className="eyebrow hidden sm:block">real-time twin</span>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+        <Glass className="p-1.5">
+          <StreetShowcase />
+        </Glass>
+      </motion.section>
+
+      {/* How it works */}
+      <motion.section variants={fadeUp}>
+        <div className="mb-3 mt-2 flex items-end justify-between px-1">
+          <h2 className="text-lg font-semibold tracking-tight">How a check works</h2>
+          <span className="eyebrow">AI proposes · code verifies · person approves</span>
         </div>
-      </main>
-    </div>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {STEPS.map((s, i) => (
+            <motion.div key={s.title} whileHover={{ y: -4 }} transition={{ type: "spring", stiffness: 300, damping: 20 }}>
+              <Glass className="h-full p-4 sm:p-5">
+                <div className="flex items-center justify-between">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl" style={{ background: "linear-gradient(150deg, rgba(255,255,255,.18), rgba(255,255,255,.04))", boxShadow: "inset 0 1px 0 rgba(255,255,255,.3)" }}>
+                    <s.icon size={19} className="text-ink" />
+                  </div>
+                  <span className="font-mono text-[11px] text-faint">0{i + 1}</span>
+                </div>
+                <h3 className="mt-4 text-[15px] font-semibold tracking-tight">{s.title}</h3>
+                <p className="mt-1 text-[13px] leading-snug text-muted">{s.body}</p>
+              </Glass>
+            </motion.div>
+          ))}
+        </div>
+      </motion.section>
+
+      {/* Recent */}
+      <motion.section variants={fadeUp}>
+        <div className="mb-3 mt-2 flex items-end justify-between px-1">
+          <h2 className="text-lg font-semibold tracking-tight">Recent memos</h2>
+          <Link href="/memos" className="text-xs text-muted hover:text-ink">See all</Link>
+        </div>
+        {recent.length === 0 ? (
+          <Glass className="flex flex-col items-center gap-2 p-8 text-center">
+            <p className="text-sm text-muted">No inspections on this device yet.</p>
+            <Link href="/inspect?demo=1" className="text-sm font-medium text-brand">Try the demo walk-around →</Link>
+          </Glass>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {recent.slice(0, 4).map((i) => (
+              <MemoRow key={i.id} i={i} />
+            ))}
+          </div>
+        )}
+      </motion.section>
+    </motion.div>
   );
 }
