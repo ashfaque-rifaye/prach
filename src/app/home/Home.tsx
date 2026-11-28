@@ -10,6 +10,7 @@ import { RULES } from "@/lib/rules/packs";
 import { CountUp } from "@/components/ui";
 import { AsBuiltWatch } from "@/components/AsBuiltWatch";
 import { StoryReel } from "./StoryReel";
+import { HeroFilm } from "./HeroFilm";
 import { useSample } from "./useSample";
 
 const HeroCity = dynamic(() => import("./HeroCity").then((m) => m.HeroCity), {
@@ -51,6 +52,8 @@ export default function Home() {
           </Link>
         </nav>
       </header>
+
+      <HeroFilm />
 
       <HeroCity sample={sample} />
 

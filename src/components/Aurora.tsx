@@ -1,7 +1,14 @@
 /** Fixed backdrop: drifting aurora blobs over a faint blueprint grid, with film grain. */
 export function Aurora() {
   return (
-    <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+    <>
+    <div aria-hidden className="aurora-cream pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+      <div className="absolute inset-0" style={{ background: "radial-gradient(120% 90% at 85% -10%, #f6d9ae 0%, #f1e6d5 45%, #ecdcc4 100%)" }} />
+      <div className="absolute inset-0 opacity-[0.05]" style={{ backgroundImage: "linear-gradient(rgba(110,70,30,.9) 1px, transparent 1px), linear-gradient(90deg, rgba(110,70,30,.9) 1px, transparent 1px)", backgroundSize: "120px 120px", maskImage: "radial-gradient(90% 70% at 50% 30%, #000 30%, transparent 85%)", WebkitMaskImage: "radial-gradient(90% 70% at 50% 30%, #000 30%, transparent 85%)" }} />
+      <div className="absolute left-[-10vw] top-[-20vh] h-[80vh] w-[80vh] rounded-full opacity-50 blur-[60px]" style={{ background: "radial-gradient(circle, #ffc27a, transparent 65%)" }} />
+      <div className="absolute bottom-[-25vh] right-[-10vw] h-[75vh] w-[75vh] rounded-full opacity-35 blur-[60px]" style={{ background: "radial-gradient(circle, #e0734a, transparent 65%)" }} />
+    </div>
+    <div aria-hidden className="aurora-dark pointer-events-none fixed inset-0 -z-10 overflow-hidden">
       <div className="absolute inset-0" style={{ background: "radial-gradient(120% 80% at 50% 0%, #11102a 0%, #070816 55%, #05060e 100%)" }} />
       {/* Blueprint grid: architecture, quietly. */}
       <div
@@ -27,6 +34,7 @@ export function Aurora() {
         <rect width="100%" height="100%" filter="url(#grain)" />
       </svg>
     </div>
+    </>
   );
 }
 

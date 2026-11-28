@@ -51,7 +51,7 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
   const P = PHASES[phase];
 
   return (
-    <section ref={wrap} className="relative h-[420vh]">
+    <section ref={wrap} id="street" className="golden-grade relative h-[420vh]">
       <div className="sticky top-0 h-[100svh] overflow-hidden">
         {/* poster until the model is ready */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -81,7 +81,8 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
           </div>
         )}
         {/* soft vignette so text reads */}
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_20%_40%,rgba(239,233,223,.82),rgba(239,233,223,.35)_45%,transparent_70%)]" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_90%_at_88%_8%,rgba(255,186,105,.28),transparent_55%)] mix-blend-soft-light" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_20%_40%,rgba(241,230,213,.82),rgba(241,230,213,.35)_45%,transparent_70%)]" />
 
         {/* step rail */}
         <ol className="absolute left-5 top-1/2 hidden -translate-y-1/2 space-y-3 md:block">
@@ -98,11 +99,11 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
             <p className="p-kicker flex items-center gap-2">
               <MapPin size={12} /> Now live in Chennai · Indore
             </p>
-            <h1 className="mt-3 font-serif text-[44px] leading-[0.98] tracking-[-0.02em] text-[var(--p-ink)] sm:text-[64px]">
+            <h2 className="mt-3 font-serif text-[44px] leading-[0.98] tracking-[-0.02em] text-[var(--p-ink)] sm:text-[64px]">
               From an address
               <br />
               <span className="italic text-[var(--p-accent)]">to a permit.</span>
-            </h1>
+            </h2>
             <p className="mt-4 max-w-[42ch] text-[15px] leading-relaxed text-[var(--p-muted)]">Pin the plot, plan the house on its real street in 3D, check every building rule, and file with the authority. Then prove it was built that way.</p>
             <div className="mt-6 flex flex-wrap gap-2.5">
               <Link href="/project" className="p-btn p-btn-accent h-11 px-5 text-[14px]">

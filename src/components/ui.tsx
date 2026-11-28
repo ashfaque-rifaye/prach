@@ -40,9 +40,9 @@ export function Ring({ value, size = 132, stroke = 11, label, sub, tone = "brand
   const c = 2 * Math.PI * r;
   const id = `ring-${tone}-${size}`;
   const stops: Record<string, string[]> = {
-    brand: ["#ffb46b", "#ff6a8c", "#8c6cff", "#45e0ea"],
-    rose: ["#ffb46b", "#ff5c84", "#ff5c84"],
-    mint: ["#45e0ea", "#3df0b2"],
+    brand: ["#f3a957", "#e0734a", "#c95a33"],
+    rose: ["#e0734a", "#d63c52", "#d63c52"],
+    mint: ["#3dbf8a", "#2f9e6f"],
     amber: ["#ffc76b", "#ffa24a"],
   };
   return (
@@ -109,19 +109,8 @@ export function statusColor(s: CheckStatus) {
 export function Logo({ size = 30 }: { size?: number }) {
   return (
     <div className="flex items-center gap-2.5">
-      <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-        <defs>
-          <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#ffb46b" />
-            <stop offset=".45" stopColor="#ff6a8c" />
-            <stop offset="1" stopColor="#8c6cff" />
-          </linearGradient>
-        </defs>
-        <rect x="1" y="1" width="30" height="30" rx="9" fill="url(#lg)" />
-        {/* A building outline with a check mark: proof + check */}
-        <path d="M9 24V12l7-4 7 4v12" fill="none" stroke="#140a22" strokeWidth="2.2" strokeLinejoin="round" />
-        <path d="M12.5 17.5l2.6 2.6 4.6-5" fill="none" stroke="#140a22" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/icons/logo.png" width={size + 4} height={size + 4} alt="" className="shrink-0" />
       <span className="text-[19px] font-semibold tracking-tight">
         Prach<span className="text-brand">.</span>
       </span>

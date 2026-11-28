@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { ThemeRoute } from "@/components/ThemeRoute";
 import { Suspense } from "react";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { Aurora } from "@/components/Aurora";
@@ -26,9 +27,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${serif.variable} h-full antialiased`}>
+    <html lang="en" data-theme="cream" className={`${geistSans.variable} ${geistMono.variable} ${serif.variable} h-full antialiased`}>
       <body className="min-h-full">
         <Aurora />
+        <Suspense fallback={null}>
+          <ThemeRoute />
+        </Suspense>
         <main className="mx-auto w-full max-w-[1120px] px-4 pb-36 pt-[max(18px,env(safe-area-inset-top))] sm:px-6">{children}</main>
         <Suspense fallback={null}>
           <TabBar />

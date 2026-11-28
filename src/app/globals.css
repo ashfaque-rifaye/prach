@@ -52,6 +52,36 @@ html {
   background: var(--bg);
 }
 
+/* Golden-hour cream: the same tokens, warm and light (all pages except the studio). */
+html[data-theme="cream"] {
+  color-scheme: light;
+  --bg: #f1e6d5;
+  --bg-2: #e9dcc7;
+  --ink: #1f170f;
+  --muted: #6e5c4a;
+  --faint: #a08b74;
+  --glass: rgba(255, 250, 240, 0.5);
+  --glass-2: rgba(255, 250, 240, 0.72);
+  --glass-3: rgba(255, 252, 246, 0.88);
+  --stroke: rgba(90, 55, 20, 0.12);
+  --stroke-hi: rgba(255, 255, 255, 0.95);
+  --saffron: #e0734a;
+  --amber: #b87a12;
+  --rose: #d63c52;
+  --violet: #9a5b35;
+  --indigo: #4b3a2a;
+  --cyan: #2b7c84;
+  --mint: #2f9e6f;
+  --brand: linear-gradient(115deg, #f3a957 0%, #e0734a 50%, #c95a33 100%);
+  --shadow-glass: 0 1px 0 0 rgba(255, 255, 255, 0.9) inset, 0 24px 60px -24px rgba(70, 40, 15, 0.35), 0 8px 24px -14px rgba(70, 40, 15, 0.25);
+}
+html[data-theme="cream"] ::selection { background: rgba(224, 115, 74, 0.25); }
+html[data-theme="cream"] .aurora-dark { display: none; }
+html:not([data-theme="cream"]) .aurora-cream { display: none; }
+html[data-theme="cream"] .bg-white\/5 { background-color: rgba(90, 55, 20, 0.04); }
+html[data-theme="cream"] .bg-white\/10 { background-color: rgba(90, 55, 20, 0.07); }
+html[data-theme="cream"] .border-white\/10 { border-color: rgba(90, 55, 20, 0.12); }
+
 /* body stays transparent: the fixed aurora sits at z-index -10 and an in-flow
    body background would paint over it. html carries the base colour. */
 body {
@@ -369,12 +399,12 @@ select.field {
 
 /* ───────────────────────── Project flow: warm paper theme ───────────────────────── */
 .proj {
-  --p-bg: #efe9df;
-  --p-card: #fbf8f2;
-  --p-sunk: #e7e0d4;
-  --p-ink: #1b1a17;
-  --p-muted: #6f665b;
-  --p-faint: #a1978a;
+  --p-bg: #f1e6d5;
+  --p-card: #fcf6ec;
+  --p-sunk: #e9dcc7;
+  --p-ink: #1f170f;
+  --p-muted: #6e5c4a;
+  --p-faint: #a89580;
   --p-line: rgba(27, 26, 23, 0.1);
   --p-accent: #e0734a;
   --p-accent-2: #c95a33;
@@ -562,7 +592,7 @@ select.field {
 
 /* ───────────────────────── Homepage: warm liquid glass ───────────────────────── */
 .proj .hero-glass {
-  background: linear-gradient(150deg, rgba(255, 253, 248, 0.78), rgba(251, 248, 242, 0.52));
+  background: linear-gradient(150deg, rgba(255, 250, 240, 0.78), rgba(250, 238, 220, 0.5));
   backdrop-filter: blur(22px) saturate(1.4);
   -webkit-backdrop-filter: blur(22px) saturate(1.4);
   border: 1px solid rgba(255, 255, 255, 0.7);
@@ -592,3 +622,17 @@ select.field {
 @media (prefers-reduced-motion: reduce) {
   .ken-burns, .pin-drop, .pin-ripple, .typing, .draw-rect, .envelope-rise, .plan-reveal, .pin-pop, .rule-row, .stamp { animation: none; }
 }
+
+/* Golden-hour look from the Living City hero */
+.proj .hero-amber {
+  background: linear-gradient(155deg, rgba(255, 244, 226, 0.74), rgba(238, 210, 172, 0.5));
+  backdrop-filter: blur(22px) saturate(1.3);
+  -webkit-backdrop-filter: blur(22px) saturate(1.3);
+  border: 1px solid rgba(255, 246, 232, 0.65);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 30px 80px -30px rgba(50, 28, 10, 0.65);
+}
+.proj .hero-frame { box-shadow: 0 40px 90px -40px rgba(70, 40, 15, 0.55), 0 0 0 1px rgba(120, 80, 40, 0.08); background: #c8a079; }
+.proj .kenburns { animation: kb 22s ease-in-out infinite alternate; }
+/* warm grade for the live 3D street so it sits in the same light */
+.proj .golden-grade canvas { filter: sepia(0.26) saturate(1.3) hue-rotate(-8deg) contrast(1.1) brightness(0.97); }
+@media (prefers-reduced-motion: reduce) { .proj .kenburns { animation: none; } }
