@@ -12,6 +12,7 @@ import { proposalToPermit } from "@/lib/site/feasibility";
 import { encodePermit } from "@/lib/site/handoff";
 import { download, sha256 } from "@/lib/evidence";
 import { FloorSvg, SiteSvg } from "../PlanSheet";
+import { AsBuiltWatch } from "@/components/AsBuiltWatch";
 import { Pill, Section, inr } from "../kit";
 
 type Update = (fn: (s: ProjectState) => ProjectState) => void;
@@ -151,6 +152,11 @@ function Tracker({ state, d, app, st }: { state: ProjectState; d: Derived; app: 
           </div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {qr && <img src={qr} alt="QR code to the site walk-around" className="h-36 w-36 rounded-xl" />}
+        </div>
+      )}
+      {done && (
+        <div className="border-t border-[var(--p-line)] p-4">
+          <AsBuiltWatch href={link || undefined} />
         </div>
       )}
       <ul className="border-t border-[var(--p-line)] px-5 py-3 text-[11.5px] text-[var(--p-muted)]">

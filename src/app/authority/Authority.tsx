@@ -11,6 +11,7 @@ import { fixSite } from "@/lib/project/rules";
 import { newApplicationNo, pickRoute, type Application } from "@/lib/project/approval";
 import { decide, removeFiling, saveFiling, updateFiling, useFilings, type Filing, type FilingStatus } from "@/lib/project/filings";
 import { useMedia } from "@/lib/media";
+import { AsBuiltWatch } from "@/components/AsBuiltWatch";
 import { FloorSvg, SiteSvg } from "../project/PlanSheet";
 import { TwinCanvas } from "../project/TwinCanvas";
 import { ruleItems, rulePins } from "../project/panels/rules";
@@ -453,6 +454,7 @@ function Overview({ f, d, pct, fails, reviews }: { f: Filing; d: ReturnType<type
             </figcaption>
           </figure>
         )}
+        {f.status === "approved" && <AsBuiltWatch />}
         <div className="p-card p-4 text-[12.5px]">
           <p className="mb-1 flex items-center gap-2 font-semibold">
             <CheckCheck size={14} /> Applicant&apos;s declarations

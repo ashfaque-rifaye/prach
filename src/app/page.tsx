@@ -11,6 +11,7 @@ import { MEDIA, useMedia } from "@/lib/media";
 import { listInspections } from "@/lib/store";
 import type { Inspection } from "@/lib/types";
 import { RULES } from "@/lib/rules/packs";
+import { AsBuiltWatch } from "@/components/AsBuiltWatch";
 
 const STEPS = [
   { icon: ScrollText, title: "Load the permit", body: "Floors, height, setbacks and use from the sanctioned plan." },
@@ -144,6 +145,24 @@ export default function Home() {
             </ol>
           </Glass>
         </Link>
+      </motion.section>
+
+      {/* After the permit */}
+      <motion.section variants={fadeUp} className="grid gap-5 lg:grid-cols-[1.1fr_1fr]">
+        <AsBuiltWatch light={false} href="/inspect?demo=1" />
+        <Glass className="flex flex-col justify-center p-6 sm:p-8">
+          <p className="eyebrow">Then Prach keeps watching</p>
+          <h2 className="mt-3 text-[26px] font-semibold leading-tight tracking-[-0.03em] sm:text-[30px]">
+            The permit is the promise.
+            <span className="font-serif font-normal italic text-brand"> The walk-around checks it.</span>
+          </h2>
+          <p className="mt-3 max-w-[46ch] text-[14px] leading-relaxed text-muted">
+            The QR on every Prach permit opens a six-photo walk-around. Two vision models read the photos, code applies the rule table, and a person signs a memo that cites each deviation: an extra floor, a shop on a residential permit, a roofed terrace.
+          </p>
+          <Link href="/inspect?demo=1" className="btn-primary mt-5 w-fit">
+            <PlayCircle size={18} /> See an as-built check
+          </Link>
+        </Glass>
       </motion.section>
 
       {/* Studio teaser */}
