@@ -320,9 +320,15 @@ function homeFloors(W: number, D: number, prog: Program, style: Style): Floor[] 
       const lobD = Math.max(1.2, D * 0.2);
       const core = [room("stair", sx, 0, STAIR_W, STAIR_D, "Stair + lift"), room("foyer", sx, STAIR_D, STAIR_W, lobD, "Lobby")];
       if (D - STAIR_D - lobD > 1) core.push(room("courtyard", sx, STAIR_D + lobD, STAIR_W, D - STAIR_D - lobD, "Light well"));
-      const left = layoutUnit(0, sx, D, prog.bhk, style, "none", false);
-      const right = layoutUnit(sx + STAIR_W, W - sx - STAIR_W, D, prog.bhk, style, "none", true);
-      const tag = (rs: Room[], u: string) => rs.map((r) => ({ ...r, name: `${r.name}` + (r.kind === "living" ? ` · Flat ${level}${u}` : "") }));
+      // Each flat gets only as many bedrooms as its strip can really hold (min 2.4 m wide rooms).
+      const fw = sx;
+      const bhk = flatBhk(fw, D, prog.bhk);
+      const unit = (x0: number, w: number, mirror: boolean) =>
+        D < 12.5 ? compactUnit(w, D, bhk, false, mirror).map((r) => ({ ...r, x: r2(r.x + x0) })) : layoutUnit(x0, w, D, bhk, style, "none", mirror);
+      const left = unit(0, sx, false);
+      const right = unit(sx + STAIR_W, W - sx - STAIR_W, true);
+      const fl = level === 0 ? "G" : String(level);
+      const tag = (rs: Room[], u: string) => rs.map((r) => ({ ...r, name: r.kind === "living" ? `${r.name} · Flat ${fl}${u}` : r.kind === "kitchen" || r.kind === "bedroom" || r.kind === "toilet" ? `${r.name} (${fl}${u})` : r.name }));
       rooms = [...core, ...tag(left, "A"), ...tag(right, "B")];
     } else {
       rooms = layoutUnit(0, W, D, prog.bhk, style, multi ? "left" : "none", false);
@@ -334,6 +340,12 @@ function homeFloors(W: number, D: number, prog: Program, style: Style): Floor[] 
     floors.push(terraceFloor(W, D, startLevel + total, stairX));
   }
   return floors;
+}
+
+/** Bedrooms one flat can hold in a strip of width w and depth D (rooms at least 2.4 m wide). */
+export function flatBhk(w: number, D: number, want: number): 1 | 2 | 3 | 4 {
+  const max = D < 12.5 ? (w >= 6.3 ? 2 : 1) : w >= 6.8 ? 3 : w >= 6.3 ? 2 : 1;
+  return Math.max(1, Math.min(want, max)) as 1 | 2 | 3 | 4;
 }
 
 /** A sensible depth for the brief; deeper footprints leave a rear garden instead. */
@@ -377,9 +389,14 @@ function compactUnit(W: number, D: number, bhk: number, stair: boolean, mirror: 
   return rooms;
 }
 
-export function suggestPlans(W: number, D: number, prog: Program): Plan[] {
+export function suggestPlans(W: number, D: number, prog0: Program): Plan[] {
   const w = r2(W),
     d = r2(D);
+  // Two flats side by side need each strip at least ~4.6 m wide (a 2.4 m bedroom + toilet + wall).
+  // On narrower footprints, draw one home per floor and say why.
+  const tooNarrow = prog0.unitsPerFloor === 2 && (w - STAIR_W) / 2 < 4.6;
+  const prog: Program = tooNarrow ? { ...prog0, unitsPerFloor: 1 } : prog0;
+  const narrowNote = tooNarrow ? [`Two flats per floor need a footprint at least ${(STAIR_W + 9.2).toFixed(1)} m wide; this one is ${w.toFixed(1)} m, so each floor is one home. Add floors for more homes.`] : [];
   if (d < 12.5 && prog.unitsPerFloor === 1) {
     return [false, true].map((mirror, i) => {
       const floors: Floor[] = [];
@@ -390,7 +407,7 @@ export function suggestPlans(W: number, D: number, prog: Program): Plan[] {
         floors.push({ level: start + k, label: floorLabel(start + k, prog.stilt), use: "home", rooms, doors: autoDoors(rooms, w) });
       }
       if (prog.stairHead) floors.push(terraceFloor(w, d, start + prog.storeys, mirror ? w - STAIR_W : 0));
-      return { id: `suggest-compact-${i}`, name: i ? "Option B · Compact, stair on the right" : "Option A · Compact, stair on the left", summary: "Two rows for a short footprint: living, kitchen and stair at the front; bedrooms at the back.", source: "suggested" as const, w, d, floors, notes: [] };
+      return { id: `suggest-compact-${i}`, name: i ? "Option B · Compact, stair on the right" : "Option A · Compact, stair on the left", summary: "Two rows for a short footprint: living, kitchen and stair at the front; bedrooms at the back.", source: "suggested" as const, w, d, floors, notes: narrowNote };
     });
   }
   const opts: { style: Style; name: string; summary: string }[] = [
@@ -398,9 +415,16 @@ export function suggestPlans(W: number, D: number, prog: Program): Plan[] {
     { style: "courtyard", name: "Option B · Courtyard", summary: "An open-to-sky courtyard in the middle brings light and cross-ventilation to every room." },
     { style: "open", name: "Option C · Open plan", summary: "One open living, dining and kitchen space, with a pooja / store and utility." },
   ];
-  return opts.map((o, i) => {
+  const notes: string[] = [...narrowNote];
+  if (prog.unitsPerFloor === 2) {
+    const got = flatBhk((w - STAIR_W) / 2, d, prog.bhk);
+    if (got < prog.bhk) notes.push(`Two ${prog.bhk}BHK flats do not fit side by side on a ${w.toFixed(1)} × ${d.toFixed(1)} m footprint, so each flat is ${got}BHK. For ${prog.bhk}BHK, choose one home per floor.`);
+  }
+  // Shallow footprints with two flats: the three-band styles collapse, so offer the compact layout once.
+  const list = prog.unitsPerFloor === 2 && d < 12.5 ? opts.slice(0, 1).map((o) => ({ ...o, name: "Option A · Two flats, compact", summary: "Stair and lift in the middle; each flat has living and kitchen at the front, bedrooms at the back." })) : opts;
+  return list.map((o, i) => {
     const floors = homeFloors(w, d, prog, o.style);
-    return { id: `suggest-${o.style}-${i}`, name: o.name, summary: o.summary, source: "suggested", w, d, floors, notes: [] };
+    return { id: `suggest-${o.style}-${i}`, name: o.name, summary: o.summary, source: "suggested", w, d, floors, notes };
   });
 }
 

@@ -3,6 +3,10 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import type { Feasibility, Proposal } from "@/lib/site/feasibility";
 import type { LatLng } from "@/lib/site/geo";
 import { buildingHeight, roadWidth, type OsmData } from "@/lib/site/osm";
@@ -25,21 +29,21 @@ const WALL_EXT = 0.2;
 const WALL_INT = 0.1;
 
 const COL = {
-  bg: 0xefe9df,
-  ground: 0xe9e2d6,
-  plot: 0xe1d8c7,
-  road: 0xaaa193,
-  roadEdge: 0xd4ccbf,
-  capN: 0xfffcf6,
-  sideN: 0xe8e0d2,
+  bg: 0xf1e6d5,
+  ground: 0xe9dcc6,
+  plot: 0xe2cfb2,
+  road: 0x9f9483,
+  roadEdge: 0xd8c8ae,
+  capN: 0xfdf6ea,
+  sideN: 0xead8bd,
   green: 0xc2d4a4,
   water: 0xb3cfdc,
   crown: 0x8fb174,
   crown2: 0x7aa363,
   trunk: 0x8a6a4f,
-  wall: 0xfbf8f2,
-  wallEdge: 0xe6ddcf,
-  slab: 0xefe8dc,
+  wall: 0xfbf3e6,
+  wallEdge: 0xe6d6bd,
+  slab: 0xf0e5d2,
   accent: 0xe0734a,
   pass: 0x2f9e6f,
   fail: 0xe0445a,
@@ -139,7 +143,7 @@ export class TwinScene {
   private house = new THREE.Group();
   private overlay = new THREE.Group();
   private pinG = new THREE.Group();
-  private existing: THREE.Object3D | null = null;
+  private existing: THREE.Object3D[] = [];
   private floors: FloorParts[] = [];
   private plinth: THREE.Object3D | null = null;
   private scaffold = new THREE.Group();
@@ -161,6 +165,10 @@ export class TwinScene {
   private at: LatLng | null = null;
   private bearing = 0;
   private hour = 15;
+  private composer: EffectComposer | null = null;
+  private frameN = 0;
+  private sky: THREE.Texture | null = null;
+  private lastCam = new THREE.Matrix4();
   onHover: (h: HoverInfo | null) => void = () => {};
   onPick: (h: { room: Room; floor: Floor } | null) => void = () => {};
 
@@ -169,7 +177,8 @@ export class TwinScene {
     private labelLayer: HTMLElement,
   ) {
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // Supersample: at least 1.5x pixels even on standard screens, so edges and text stay crisp.
+    r.setPixelRatio(Math.min(2, Math.max(1.5, window.devicePixelRatio)));
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.05;
     r.outputColorSpace = THREE.SRGBColorSpace;
@@ -210,6 +219,37 @@ export class TwinScene {
 
     this.scene.add(this.world, this.plotG, this.house, this.overlay, this.pinG, this.scaffold);
 
+    // Soft contact shadows in every corner (ambient occlusion): reads like a physical model.
+    try {
+      const comp = new EffectComposer(r);
+      comp.setPixelRatio(Math.min(2, Math.max(1.5, window.devicePixelRatio)));
+      comp.addPass(new RenderPass(this.scene, this.camera));
+      const ao = new GTAOPass(this.scene, this.camera, 800, 600);
+      ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 12 });
+      ao.blendIntensity = 0.85;
+      comp.addPass(ao);
+      comp.addPass(new OutputPass());
+      this.composer = comp;
+    } catch {
+      this.composer = null;
+    }
+    // warm sky gradient
+    const sky = document.createElement("canvas");
+    sky.width = 4;
+    sky.height = 256;
+    const sg = sky.getContext("2d")!;
+    const grad = sg.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, "#f6dcb6");
+    grad.addColorStop(0.55, "#f3e7d6");
+    grad.addColorStop(1, "#efe4d3");
+    sg.fillStyle = grad;
+    sg.fillRect(0, 0, 4, 256);
+    const skyTex = new THREE.CanvasTexture(sky);
+    skyTex.colorSpace = THREE.SRGBColorSpace;
+    this.sky = skyTex;
+    this.scene.background = skyTex;
+    this.scene.fog = new THREE.Fog(0xf1e4d0, 150, 280);
+
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas.parentElement ?? canvas);
     this.resize();
@@ -245,6 +285,7 @@ export class TwinScene {
     const w = el.clientWidth || 800,
       h = el.clientHeight || 600;
     this.renderer.setSize(w, h, false);
+    this.composer?.setSize(w, h);
     this.labels.setSize(w, h);
     this.camera.aspect = w / h;
     if (this.shiftX) this.camera.setViewOffset(w, h, -this.shiftX * w, 0, w, h);
@@ -314,8 +355,35 @@ export class TwinScene {
       const s = 1 + 0.12 * Math.sin(t * 3 + i);
       c.scale.setScalar(s);
     });
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer && this.layer !== "figure") this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
+    // Re-check label overlaps when the camera moves (and every ~half second anyway).
+    this.frameN++;
+    const moved = !this.lastCam.equals(this.camera.matrixWorld);
+    if (moved) this.lastCam.copy(this.camera.matrixWorld);
+    if ((moved && this.frameN % 4 === 0) || this.frameN % 30 === 0) this.declutter();
+  }
+
+  /** Never let tags pile up: rule pins first, then bigger rooms; anything that would overlap fades out. */
+  private declutter() {
+    const host = this.labelLayer.getBoundingClientRect();
+    const items: { el: HTMLElement; pri: number }[] = [];
+    this.labelLayer.querySelectorAll<HTMLElement>(".twin-pin, .twin-room, .twin-tag").forEach((el) => {
+      if (el.style.display === "none") return;
+      const pri = el.classList.contains("twin-pin") ? (el.classList.contains("twin-pin-fail") ? 3000 : 2500) : el.classList.contains("twin-tag") ? 2000 : Number(el.dataset.area ?? 0);
+      items.push({ el, pri });
+    });
+    items.sort((a, b) => b.pri - a.pri);
+    const taken: DOMRect[] = [];
+    for (const { el } of items) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0) continue;
+      const off = r.right < host.left || r.left > host.right || r.bottom < host.top || r.top > host.bottom;
+      const hit = taken.some((t) => r.left < t.right + 3 && r.right > t.left - 3 && r.top < t.bottom + 2 && r.bottom > t.top - 2);
+      el.classList.toggle("twin-hide", hit || off);
+      if (!hit && !off) taken.push(r);
+    }
   }
 
   // ── context: the street around the plot ──
@@ -327,7 +395,7 @@ export class TwinScene {
     this.D = proposal.plotDepthM;
     this.clearGroup(this.world);
     this.clearGroup(this.plotG);
-    this.existing = null;
+    this.existing = [];
     this.neighbours = [];
     const uv = (p: LatLng) => {
       const q = latLngToUV(measure, p);
@@ -425,18 +493,45 @@ export class TwinScene {
       const shape = new THREE.Shape(pts2.map((p) => new THREE.Vector2(p.x, -p.z)));
       const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
       geo.rotateX(-Math.PI / 2);
-      const onPlot = Math.abs(c.x) < this.W / 2 && Math.abs(c.z) < this.D / 2;
+      // Share of the footprint inside the plot (grid sample): footprints a few metres off the
+      // imagery would otherwise poke through the new building and the green envelope.
+      let inPlot = 0,
+        tot = 0;
+      const xs2 = pts2.map((p) => p.x),
+        zs2 = pts2.map((p) => p.z);
+      const bx0 = Math.min(...xs2),
+        bx1 = Math.max(...xs2),
+        bz0 = Math.min(...zs2),
+        bz1 = Math.max(...zs2);
+      const stepS = Math.max(0.4, Math.max(bx1 - bx0, bz1 - bz0) / 18);
+      for (let x = bx0 + stepS / 2; x < bx1; x += stepS)
+        for (let z = bz0 + stepS / 2; z < bz1; z += stepS) {
+          let ins = false;
+          for (let i = 0, j = pts2.length - 1; i < pts2.length; j = i++) {
+            const pa = pts2[i],
+              pb = pts2[j];
+            if (pa.z > z !== pb.z > z && x < ((pb.x - pa.x) * (z - pa.z)) / (pb.z - pa.z) + pa.x) ins = !ins;
+          }
+          if (!ins) continue;
+          tot++;
+          if (Math.abs(x) < this.W / 2 + 0.2 && Math.abs(z) < this.D / 2 + 0.2) inPlot++;
+        }
+      const onPlot = (Math.abs(c.x) < this.W / 2 && Math.abs(c.z) < this.D / 2) || (tot > 0 && inPlot / tot > 0.04);
       const mesh = new THREE.Mesh(geo, onPlot ? new THREE.MeshStandardMaterial({ color: 0xc9b8a0, transparent: true, opacity: 0.35, depthWrite: false }) : [capM, sideM]);
       mesh.castShadow = !onPlot;
       mesh.receiveShadow = true;
       if (!onPlot) this.neighbours.push({ mesh, h });
       if (onPlot) {
-        this.existing = mesh;
+        this.existing.push(mesh);
         mesh.visible = false;
         mesh.userData.existing = true;
       }
       this.world.add(mesh);
     }
+
+    // soft outlines on neighbouring blocks (one merged draw call)
+    const nEdges = this.neighbours.map((n) => new THREE.EdgesGeometry(n.mesh.geometry, 30));
+    if (nEdges.length) this.world.add(new THREE.LineSegments(mergeGeometries(nEdges), new THREE.LineBasicMaterial({ color: 0xb59a78, transparent: true, opacity: 0.45 })));
 
     // trees: OSM trees, then a few in greens and along streets
     const R = rng(Math.round(at.lat * 1e5) ^ Math.round(at.lng * 1e5));
@@ -523,7 +618,7 @@ export class TwinScene {
         n.mesh.material = mat(ramp[i], { roughness: 0.9 });
       }
     }
-    (this.scene.background as THREE.Color).set(layer === "figure" ? 0xfbf8f2 : COL.bg);
+    this.scene.background = layer === "figure" ? new THREE.Color(0xfbf8f2) : (this.sky ?? new THREE.Color(COL.bg));
   }
 
   /** Lower the walls of the open floor (1 = full height). */
@@ -583,11 +678,18 @@ export class TwinScene {
       d = v1 - v0;
     const c = this.P((u0 + u1) / 2, (v0 + v1) / 2, H / 2);
     const g = new THREE.BoxGeometry(w, H, d);
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: COL.envelope, transparent: true, opacity: 0.1, depthWrite: false }));
+    // frosted-glass volume: what the rules allow, clearly separate from the street behind it
+    const m = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ color: 0x7fd3a8, transparent: true, opacity: 0.22, roughness: 0.15, metalness: 0, clearcoat: 1, depthWrite: false, side: THREE.DoubleSide }));
     m.position.copy(c);
-    const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: COL.envelope }));
+    m.renderOrder = 3;
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: 0x1f8f5f, transparent: true, opacity: 0.95 }));
     e.position.copy(c);
-    this.overlay.add(m, e);
+    e.renderOrder = 4;
+    // glowing footprint on the ground
+    const fp = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: 0x2f9e6f, transparent: true, opacity: 0.28, depthWrite: false }));
+    fp.rotation.x = -Math.PI / 2;
+    fp.position.copy(this.P((u0 + u1) / 2, (v0 + v1) / 2, 0.12));
+    this.overlay.add(m, e, fp);
     const el = document.createElement("div");
     el.className = "twin-tag twin-tag-env";
     el.textContent = `Allowed: ${H.toFixed(1)} m high · ${w.toFixed(1)} × ${d.toFixed(1)} m`;
@@ -597,7 +699,7 @@ export class TwinScene {
   }
 
   setExistingVisible(v: boolean) {
-    if (this.existing) this.existing.visible = v;
+    this.existing.forEach((e) => (e.visible = v));
   }
 
   /** Setback strips: green when the design leaves enough, rose when it does not. */
@@ -727,8 +829,11 @@ export class TwinScene {
       // label
       if (r.kind !== "terrace" || f.rooms.length === 1) {
         const el = document.createElement("div");
-        el.className = "twin-room";
-        el.innerHTML = `<b>${esc(r.name)}</b><span>${r.w.toFixed(2)} × ${r.d.toFixed(2)} m</span>`;
+        const small = r.w * r.d < 6 || Math.min(r.w, r.d) < 1.8;
+        el.className = small ? "twin-room twin-room-sm" : "twin-room";
+        el.dataset.area = String(Math.round(r.w * r.d * 10));
+        el.innerHTML = small ? `<b>${esc(r.name.replace(/ \(.*\)$/, ""))}</b>` : `<b>${esc(r.name)}</b><span>${r.w.toFixed(2)} × ${r.d.toFixed(2)} m · ${Math.round(r.w * r.d * 10.764)} sq ft</span>`;
+        el.title = `${r.name} · ${r.w.toFixed(2)} × ${r.d.toFixed(2)} m`;
         const o = new CSS2DObject(el);
         o.position.copy(this.B(r.x + r.w / 2, r.y + r.d / 2, base + 0.4));
         o.userData.roomId = r.id;
@@ -746,6 +851,13 @@ export class TwinScene {
       walls.add(placed(this, box(W, 1.0, t, pm, 0, 0, 0), W / 2, D - t / 2, base));
       walls.add(placed(this, box(t, 1.0, D, pm, 0, 0, 0), t / 2, D / 2, base));
       walls.add(placed(this, box(t, 1.0, D, pm, 0, 0, 0), W - t / 2, D / 2, base));
+      // terracotta coping along the parapet top
+      const cp = mat(0xd5774c, { roughness: 0.7 });
+      const ct = 0.22;
+      walls.add(placed(this, box(W + 0.06, 0.08, ct, cp, 0, 0, 0), W / 2, t / 2, base + 1.0));
+      walls.add(placed(this, box(W + 0.06, 0.08, ct, cp, 0, 0, 0), W / 2, D - t / 2, base + 1.0));
+      walls.add(placed(this, box(ct, 0.08, D, cp, 0, 0, 0), t / 2, D / 2, base + 1.0));
+      walls.add(placed(this, box(ct, 0.08, D, cp, 0, 0, 0), W - t / 2, D / 2, base + 1.0));
       for (const r of f.rooms.filter((x) => x.kind === "stair")) {
         const doors: Seg[] = [{ x1: r.x + r.w / 2 - 0.45, y1: r.y + r.d, x2: r.x + r.w / 2 + 0.45, y2: r.y + r.d }];
         roomWalls(this, r, W, D, doors, base, 2.4, walls, false);
@@ -776,6 +888,16 @@ export class TwinScene {
         roomWalls(this, r, W, D, f.doors, base, wallH, walls, true);
       }
     }
+    // crisp model edges on every wall piece, so each room reads clearly from any angle
+    const eg: THREE.BufferGeometry[] = [];
+    walls.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || !(o.geometry instanceof THREE.BoxGeometry)) return;
+      const e = new THREE.EdgesGeometry(o.geometry);
+      o.updateMatrix();
+      e.applyMatrix4(o.matrix);
+      eg.push(e);
+    });
+    if (eg.length) walls.add(new THREE.LineSegments(mergeGeometries(eg), new THREE.LineBasicMaterial({ color: 0x8a6a4f, transparent: true, opacity: 0.38 })));
     group.userData.level = f.level;
     return { floor: f, group, structure, walls, interior, hits, labels, base, height: h };
   }
@@ -995,6 +1117,7 @@ export class TwinScene {
     this.canvas.removeEventListener("click", this.onClick);
     for (const g of [this.world, this.plotG, this.house, this.overlay, this.pinG, this.scaffold]) this.clearGroup(g);
     this.controls.dispose();
+    this.composer?.dispose();
     this.renderer.dispose();
     this.labelLayer.innerHTML = "";
   }

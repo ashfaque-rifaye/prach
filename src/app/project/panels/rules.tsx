@@ -1,7 +1,7 @@
 "use client";
 
 import { Icon3D } from "@/components/Icon3D";
-import type { RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { ArrowUpRight, CheckCheck, Lightbulb, Sparkles, Wand2 } from "lucide-react";
 import type { FeasCheck } from "@/lib/site/feasibility";
 import { SQFT_PER_M2 } from "@/lib/site/geo";
@@ -148,14 +148,20 @@ export function RulesPanel({ state, d, update, say, setView, twin }: { state: Pr
       next = refreshPlans({ ...next, proposal: site.proposal });
       changes.push(...site.changes);
     }
-    // then rooms, one pass
-    for (const it of ruleItems(next, derive(next)).filter((i) => i.room?.grow)) {
-      const r = it.room!;
-      const q = fixRoom(next, r.floor, r.roomId!, r.grow!);
-      if (q) {
-        next = q;
-        changes.push(`${r.title.split(":")[0]} enlarged`);
+    // then rooms: repeat until a pass changes nothing (growing one room can squeeze its neighbour)
+    for (let pass = 0; pass < 5; pass++) {
+      let moved = false;
+      for (const it of ruleItems(next, derive(next)).filter((i) => i.room?.grow)) {
+        const r = it.room!;
+        const q = fixRoom(next, r.floor, r.roomId!, r.grow!);
+        if (q) {
+          next = q;
+          moved = true;
+          const label = `${r.title.split(":")[0]} enlarged`;
+          if (!changes.includes(label)) changes.push(label);
+        }
       }
+      if (!moved) break;
     }
     // Rooms without light on a closed (party-wall) plot: the courtyard layout fixes that.
     const dn = derive(next);
@@ -170,6 +176,17 @@ export function RulesPanel({ state, d, update, say, setView, twin }: { state: Pr
     say(changes.length ? `Fixed: ${changes.slice(0, 4).join(" · ")}${changes.length > 4 ? ` +${changes.length - 4} more` : ""}` : "Nothing Prach can change automatically. See the notes.");
   };
 
+  // the guide agent can ask for every fix
+  const fixRef = useRef(fixAll);
+  useEffect(() => {
+    fixRef.current = fixAll;
+  });
+  useEffect(() => {
+    const on = () => fixRef.current();
+    window.addEventListener("prach-fixall", on);
+    return () => window.removeEventListener("prach-fixall", on);
+  }, []);
+
   const focusItem = (it: RuleItem) => {
     setView((v) => ({ ...v, focus: it.floor, progress: null }));
     window.setTimeout(() => twin.current?.view(it.pin.floor === -1 ? "aerial" : "top"), 30);
@@ -177,7 +194,7 @@ export function RulesPanel({ state, d, update, say, setView, twin }: { state: Pr
 
   return (
     <>
-      <div className="p-card overflow-hidden">
+      <div data-coach="score" className="p-card overflow-hidden">
         <div className="flex items-center gap-4 p-4">
           <div className="relative grid h-[84px] w-[84px] shrink-0 place-items-center rounded-full" style={{ background: `conic-gradient(${fails.length ? "var(--p-fail)" : "var(--p-pass)"} ${pct * 3.6}deg, var(--p-sunk) 0)` }}>
             <div className="grid h-[68px] w-[68px] place-items-center rounded-full bg-[var(--p-card)]">
@@ -194,7 +211,7 @@ export function RulesPanel({ state, d, update, say, setView, twin }: { state: Pr
         </div>
         {fails.length > 0 && (
           <button onClick={fixAll} className="flex w-full items-center justify-center gap-2 bg-[var(--p-ink)] py-3 text-[13.5px] font-semibold text-white hover:bg-[#2c2925]">
-            <Icon3D name="fix" size={24} className="-my-1 -ml-1" /> Make it compliant
+            <Icon3D name="fix" size={24} className="-my-1 -ml-1" /> Fix all {fails.length} issue{fails.length > 1 ? "s" : ""}
           </button>
         )}
       </div>

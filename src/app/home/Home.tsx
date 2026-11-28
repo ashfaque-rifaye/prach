@@ -11,6 +11,7 @@ import { CountUp } from "@/components/ui";
 import { AsBuiltWatch } from "@/components/AsBuiltWatch";
 import { StoryReel } from "./StoryReel";
 import { HeroFilm } from "./HeroFilm";
+import { Welcome } from "./Welcome";
 import { useSample } from "./useSample";
 
 const HeroCity = dynamic(() => import("./HeroCity").then((m) => m.HeroCity), {
@@ -53,6 +54,7 @@ export default function Home() {
         </nav>
       </header>
 
+      <Welcome />
       <HeroFilm />
 
       <HeroCity sample={sample} />
@@ -145,7 +147,7 @@ export default function Home() {
           </motion.div>
           <motion.div {...rise} className="relative overflow-hidden rounded-[30px] bg-[#1f3a5f] p-8 text-white">
             <div className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#5b8bd6]/30 blur-3xl" />
-            <div className="relative">
+            <div className="relative z-10 sm:max-w-[50%]">
               <span className="grid h-16 w-16 place-items-center rounded-2xl bg-[#f6f1e8]/95 shadow-[0_8px_24px_-10px_rgba(0,0,0,.5)] ring-1 ring-white/40"><Icon3D name="authority" size={50} /></span>
               <div className="mt-6 space-y-2">
                 {["Auto-scrutiny · 88%", "Site inspection · 6 checks", "Approve · Query · Reject"].map((x, k) => (
@@ -160,6 +162,7 @@ export default function Home() {
                 Open the officer desk <ArrowRight size={14} />
               </Link>
             </div>
+            <OfficerPeek />
           </motion.div>
         </div>
       </section>
@@ -198,7 +201,7 @@ export default function Home() {
               <p className="flex items-center gap-3 font-serif text-[34px] leading-none">
                 <Logo size={44} /> Prach
               </p>
-              <p className="mt-2 max-w-[40ch] text-[13px] opacity-70">From an address to a building permit, and proof it was built that way. Built for BUILD 2036.</p>
+              <p className="mt-2 max-w-[40ch] text-[13px] opacity-70">From an address to a building permit, and proof it was built that way.</p>
               <Link href="/project" className="p-btn p-btn-accent mt-5 h-10 text-[13px]">
                 Start a project <ArrowRight size={14} />
               </Link>
@@ -236,5 +239,50 @@ export default function Home() {
         </div>
       </footer>
     </div>
+  );
+}
+
+/** A glass slice of the officer desk: the file, its auto-scrutiny and the three decisions. */
+function OfficerPeek() {
+  const rows: [string, "pass" | "review" | "fail"][] = [
+    ["Height 7.2 m ≤ 12 m", "pass"],
+    ["FSI 1.32 ≤ 2.00", "pass"],
+    ["Front setback 1.5 m", "pass"],
+    ["Airport NOC zone", "review"],
+    ["Bedroom 2 light & air", "pass"],
+  ];
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 30, rotate: 2 }}
+      whileInView={{ opacity: 1, y: 0, rotate: -3 }}
+      viewport={{ once: true, margin: "-60px" }}
+      transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1], delay: 0.15 }}
+      className="pointer-events-none absolute -right-6 top-8 hidden w-[56%] max-w-[300px] rounded-2xl border border-white/25 bg-white/12 p-4 shadow-[0_30px_60px_-20px_rgba(0,0,0,.6)] backdrop-blur-xl sm:block"
+    >
+      <div className="flex items-center justify-between">
+        <p className="font-mono text-[10px] uppercase tracking-[.14em] text-white/70">GCC · File 842186</p>
+        <span className="rounded-full bg-[#2f9e6f] px-2 py-0.5 text-[10px] font-semibold">Live</span>
+      </div>
+      <p className="mt-1 text-[14px] font-semibold">Family home, G+1 · Velachery</p>
+      <div className="mt-3 flex items-center gap-3">
+        <div className="relative grid h-14 w-14 place-items-center rounded-full" style={{ background: "conic-gradient(#7fd3a8 317deg, rgba(255,255,255,.15) 0)" }}>
+          <div className="grid h-11 w-11 place-items-center rounded-full bg-[#1f3a5f] font-mono text-[13px] font-semibold">88%</div>
+        </div>
+        <p className="text-[11.5px] leading-snug text-white/80">Auto-scrutiny passed 22 of 25 rules. 1 to confirm on site.</p>
+      </div>
+      <ul className="mt-3 space-y-1.5">
+        {rows.map(([t, st], k) => (
+          <motion.li key={t} initial={{ opacity: 0, x: 12 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ delay: 0.4 + k * 0.1 }} className="flex items-center gap-2 rounded-lg bg-white/8 px-2.5 py-1.5 text-[11.5px]">
+            <span className={`h-2 w-2 rounded-full ${st === "pass" ? "bg-[#7fd3a8]" : st === "review" ? "bg-[#f3c46a]" : "bg-[#ff8a8a]"}`} />
+            {t}
+          </motion.li>
+        ))}
+      </ul>
+      <div className="mt-3 grid grid-cols-3 gap-1.5 text-center text-[11px] font-semibold">
+        <span className="rounded-lg bg-[#2f9e6f] py-1.5">Approve</span>
+        <span className="rounded-lg bg-white/15 py-1.5">Query</span>
+        <span className="rounded-lg bg-white/10 py-1.5 text-white/70">Reject</span>
+      </div>
+    </motion.div>
   );
 }

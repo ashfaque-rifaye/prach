@@ -1,3 +1,9 @@
 .env*
 !.env.example
 .ai-usage
+public/media/plates/annanagar-*
+public/media/plates/indore-*
+public/media/plates/prach-street-*
+public/media/plates/velachery-34.png
+public/media/README.txt
+public/media/hero/living-city.jpg

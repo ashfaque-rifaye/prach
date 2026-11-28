@@ -19,34 +19,62 @@ export function HeroFilm() {
   const lift = useTransform(scrollYProgress, [0, 1], [0, -80]);
   const fade = useTransform(scrollYProgress, [0, 0.7], [1, 0]);
 
+  // 4K on large or high-density screens, 1440p elsewhere.
+  const [src, setSrc] = useState<{ mp4: string; webm: string | null } | null>(null);
+  useEffect(() => {
+    const px = Math.max(window.screen.width, window.innerWidth) * (window.devicePixelRatio || 1);
+    const conn = (navigator as unknown as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    const slow = conn?.saveData || /2g|3g/.test(conn?.effectiveType ?? "");
+    const pick = px >= 2200 && !slow ? { mp4: "/media/hero/living-city-2160.mp4", webm: null } : { mp4: "/media/hero/living-city-1440.mp4", webm: "/media/hero/living-city-1440.webm" };
+    const t = window.setTimeout(() => setSrc(pick), 0);
+    return () => window.clearTimeout(t);
+  }, []);
+
   useEffect(() => {
     const v = vid.current;
-    if (!v) return;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduce) return;
-    v.play().catch(() => {});
-  }, []);
+    if (!v || !src) return;
+    // React does not reliably write the muted attribute; browsers only autoplay muted video.
+    v.muted = true;
+    v.defaultMuted = true;
+    v.setAttribute("muted", "");
+    v.load();
+    const go = () => v.play().catch(() => {});
+    v.addEventListener("canplay", go, { once: true });
+    go();
+    const wake = () => v.paused && go();
+    window.addEventListener("pointerdown", wake, { once: true });
+    window.addEventListener("scroll", wake, { once: true, passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("scroll", wake);
+    };
+  }, [src]);
 
   return (
     <section ref={ref} className="relative h-[100svh] min-h-[620px] px-3 pb-3 pt-[76px] sm:px-5 sm:pb-5">
       <div className="hero-frame relative h-full overflow-hidden rounded-[28px] sm:rounded-[34px]">
         <motion.div style={{ scale }} className="absolute inset-0">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/media/hero/living-city.jpg" alt="" className={`absolute inset-0 h-full w-full object-cover ${film ? "opacity-0" : "kenburns opacity-100"} transition-opacity duration-1000`} />
-          <video
-            ref={vid}
-            className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${film ? "opacity-100" : "opacity-0"}`}
-            poster="/media/hero/living-city.jpg"
-            muted
-            loop
-            playsInline
-            autoPlay
-            preload="auto"
-            onPlaying={() => setFilm(true)}
-          >
-            <source src="/media/hero/living-city.webm" type="video/webm" />
-            <source src="/media/hero/living-city.mp4" type="video/mp4" />
-          </video>
+          <img src="/media/hero/living-city-poster.jpg" alt="" onLoad={() => setTimeout(() => window.dispatchEvent(new Event("prach-hero-ready")), 1500)} className={`absolute inset-0 h-full w-full object-cover ${film ? "opacity-0" : "kenburns opacity-100"} transition-opacity duration-1000`} />
+          {src && (
+            <video
+              ref={vid}
+              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${film ? "opacity-100" : "opacity-0"}`}
+              poster="/media/hero/living-city-poster.jpg"
+              muted
+              loop
+              playsInline
+              autoPlay
+              preload="auto"
+              onPlaying={() => {
+                setFilm(true);
+                window.dispatchEvent(new Event("prach-hero-ready"));
+              }}
+            >
+              {src.webm && <source src={src.webm} type="video/webm" />}
+              <source src={src.mp4} type="video/mp4" />
+            </video>
+          )}
         </motion.div>
         {/* golden-hour grade: warm light from the top right, soft umber vignette */}
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_90%_at_85%_10%,rgba(255,190,110,.22),transparent_55%)] mix-blend-soft-light" />

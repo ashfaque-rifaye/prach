@@ -108,20 +108,21 @@ function Scene({ k, t, sample }: { k: number; t: number; sample: Sample | null }
       const area = Math.round(2400 * Math.min(1, t * 1.6));
       return (
         <>
-          <Img src="/media/project/velachery-top.jpg" />
-          <svg viewBox="0 0 100 62.5" className="absolute inset-0 h-full w-full">
-            <rect x="40.5" y="9" width="17" height="47" fill="rgba(224,115,74,.18)" stroke="#e0734a" strokeWidth="0.7" className="draw-rect" />
+          <Img src="/media/reel/velachery-photo-top.jpg" />
+          {/* frame measured on this exact image: compound walls at 37.5–63.1 % across, road edge at 97.5 % down */}
+          <svg viewBox="0 0 100 56.25" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
+            <rect x="37.5" y="0.6" width="25.6" height="54.25" fill="rgba(224,115,74,.16)" stroke="#ff8a5c" strokeWidth="0.45" className="draw-rect" />
             {[
-              [40.5, 9],
-              [57.5, 9],
-              [57.5, 56],
-              [40.5, 56],
+              [37.5, 0.6],
+              [63.1, 0.6],
+              [63.1, 54.85],
+              [37.5, 54.85],
             ].map(([x, y], j) => (
-              <circle key={j} cx={x} cy={y} r="1.1" fill="#fff" stroke="#e0734a" strokeWidth="0.5" />
+              <circle key={j} cx={x} cy={y} r="0.9" fill="#fff" stroke="#e0734a" strokeWidth="0.4" />
             ))}
           </svg>
-          <Chip className="left-[38%] top-[3%]">9.10 m</Chip>
-          <Chip className="left-[59%] top-[45%]">24.50 m</Chip>
+          <Chip className="bottom-[5%] left-[44.5%]">9.10 m</Chip>
+          <Chip className="left-[64.5%] top-[42%]">24.50 m</Chip>
           <Chip className="bottom-5 left-5 bg-[var(--p-ink)]/85 text-white">
             <span className="block font-mono text-[26px] leading-none">{area.toLocaleString("en-IN")}</span>
             <span className="text-[11px] opacity-70">sq ft · 1.00 ground · 5.51 cents</span>
@@ -132,8 +133,8 @@ function Scene({ k, t, sample }: { k: number; t: number; sample: Sample | null }
     case 2:
       return (
         <>
-          <Img src="/media/plates/velachery-34.png" />
-          <div className="absolute left-[36%] top-[22%] h-[52%] w-[26%] rounded-lg border-2 border-[#2f9e6f] bg-[#2f9e6f]/15 shadow-[0_0_40px_rgba(47,158,111,.35)] envelope-rise" />
+          {/* captured from the live twin: the green glass box is the real envelope on the real plot */}
+          <Img src="/media/reel/velachery-site.jpg" className="ken-burns" />
           <Chip className="left-5 top-5">Road · 7.2 m</Chip>
           <Chip className="left-5 top-[68px]">105 buildings within 100 m</Chip>
           <Chip className="right-5 top-5">Airport 5.3 km · height check</Chip>
@@ -157,9 +158,10 @@ function Scene({ k, t, sample }: { k: number; t: number; sample: Sample | null }
       const w = Math.min(100, Math.max(0, (t - 0.15) * 160));
       return (
         <>
-          <Img src="/media/plates/velachery-top.png" />
+          {/* the same frame twice: the twin's render, then Flow's photograph of exactly that render */}
+          <Img src="/media/reel/velachery-3d-top.jpg" />
           <div className="absolute inset-0" style={{ clipPath: `inset(0 0 0 ${100 - w}%)` }}>
-            <Img src="/media/project/velachery-top.jpg" />
+            <Img src="/media/reel/velachery-photo-top.jpg" />
           </div>
           <div className="absolute inset-y-0 w-[3px] bg-white shadow-[0_0_24px_rgba(255,255,255,.9)]" style={{ left: `${100 - w}%` }} />
           <Chip className="left-5 top-5">3D model</Chip>
@@ -222,7 +224,7 @@ function Approval() {
       <div className="relative overflow-hidden rounded-2xl bg-white shadow-xl ring-1 ring-black/5">
         <div className="bg-[var(--p-ink)] px-4 py-3 text-[#fbf8f2]">
           <p className="text-[10px] uppercase tracking-[.14em] opacity-70">GCC · self-certified permit</p>
-          <p className="font-mono text-[15px]">PERMIT/GCC/2026/842186</p>
+          <p className="font-mono text-[15px]">PERMIT/GCC/842186</p>
         </div>
         <div className="space-y-1 px-4 py-3 text-[12px]">
           <p>G+1 · 6.45 m · 2,536 sq ft · 2 units</p>

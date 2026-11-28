@@ -45,6 +45,12 @@ export function PinPanel({ pin, state, busy, onPlace, onAddress, onUsePin, setPi
           )}
         </div>
         <p className="text-[12px] text-[var(--p-muted)]">{geo ?? "Or tap the exact plot on the satellite map."}</p>
+        {pin && (
+          <p className="rounded-xl bg-[var(--p-sunk)] px-3 py-2 font-mono text-[11.5px]">
+            <MapPin size={12} className="mr-1 inline text-[var(--p-accent)]" />
+            {pin.lat.toFixed(6)}° N, {pin.lng.toFixed(6)}° E
+          </p>
+        )}
       </Section>
 
       <Section kicker="Prototype places" title="Or open a ready project">
@@ -147,7 +153,7 @@ export function FramePanel({ state, d, update }: { state: ProjectState; d: Deriv
     });
   return (
     <>
-      <div className="p-card overflow-hidden">
+      <div data-coach="area" className="p-card overflow-hidden">
         <div className="bg-[var(--p-ink)] px-5 py-4 text-[#fbf8f2]">
           <p className="text-[11px] font-semibold uppercase tracking-[.12em] opacity-70">Plot area</p>
           <p className="mt-1 font-mono text-[34px] font-semibold leading-none tracking-tight">{Math.round(m.areaSqft).toLocaleString("en-IN")}<span className="ml-1.5 text-[15px] opacity-70">sq ft</span></p>
@@ -202,6 +208,37 @@ export function FramePanel({ state, d, update }: { state: ProjectState; d: Deriv
         <p className="text-[11.5px] text-[var(--p-faint)]">Faces {Math.round(m.bearing)}° (towards the road). Frame started from the OpenStreetMap footprint{state.placeId ? " and the sample survey size" : ""}.</p>
       </Section>
 
+      <div data-coach="geo">
+      <Section kicker="Geo-reference" title="Latitude and longitude">
+        <div className="p-card divide-y divide-[var(--p-line)] font-mono text-[11.5px]">
+          {(
+            [
+              ["Pin", state.pin],
+              ["Plot centre", m.centre],
+              ["Front left", state.corners[0]],
+              ["Front right", state.corners[1]],
+              ["Rear right", state.corners[2]],
+              ["Rear left", state.corners[3]],
+            ] as const
+          ).map(([k, p]) => (
+            <div key={k} className="flex items-center justify-between gap-2 px-3.5 py-1.5">
+              <span className="font-sans text-[12px] text-[var(--p-muted)]">{k}</span>
+              <span>
+                {p.lat.toFixed(6)}° N, {p.lng.toFixed(6)}° E
+              </span>
+            </div>
+          ))}
+        </div>
+        <button
+          className="p-btn h-8 text-[12px]"
+          onClick={() => navigator.clipboard?.writeText(state.corners.map((c) => `${c.lat.toFixed(6)},${c.lng.toFixed(6)}`).join(" | "))}
+        >
+          Copy corner coordinates
+        </button>
+      </Section>
+      </div>
+
+      <div data-coach="records">
       <Section kicker="Records" title="Owner and survey details">
         <div className="space-y-2">
           <input className="p-input" placeholder="Owner name" value={state.owner} onChange={(e) => update((s) => ({ ...s, owner: e.target.value }))} />
@@ -209,14 +246,48 @@ export function FramePanel({ state, d, update }: { state: ProjectState; d: Deriv
             <input className="p-input" placeholder={state.region === "indore" ? "Khasra no." : "Survey / T.S. no."} value={state.surveyNo} onChange={(e) => update((s) => ({ ...s, surveyNo: e.target.value }))} />
             <input className="p-input" placeholder={state.region === "indore" ? "Plot / scheme no." : "Patta no."} value={state.pattaNo} onChange={(e) => update((s) => ({ ...s, pattaNo: e.target.value }))} />
           </div>
+          {/* Official records: owner and survey details live behind each state's login / CAPTCHA, so Prach hands off with the coordinates ready. */}
+          <div className="rounded-2xl border border-[var(--p-line)] bg-[var(--p-card)] p-3">
+            <p className="text-[12px] font-semibold">Check the official record</p>
+            <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--p-muted)]">
+              {state.region === "indore"
+                ? "MP Bhulekh shows the khasra and owner; the IMC property record shows the plot and tax. Coordinates are copied for the map search."
+                : "Tamil Nilam (TNGIS) finds the survey number at this point after you sign in; e-Sevai then shows the patta, chitta and owner after its CAPTCHA."}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {(state.region === "indore"
+                ? [
+                    ["MP Bhulekh", "https://mpbhulekh.gov.in/"],
+                    ["IMC property", "https://www.imcindore.mp.gov.in/"],
+                  ]
+                : [
+                    ["Tamil Nilam map", "https://tngis.tn.gov.in/apps/gi_viewer/"],
+                    ["Patta / Chitta (e-Sevai)", "https://eservices.tn.gov.in/eservicesnew/home.html"],
+                  ]
+              ).map(([l, href]) => (
+                <a
+                  key={l}
+                  href={href}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => navigator.clipboard?.writeText(`${state.pin.lat.toFixed(6)}, ${state.pin.lng.toFixed(6)}`)}
+                  className="p-btn h-8 text-[11.5px]"
+                >
+                  {l} ↗
+                </a>
+              ))}
+            </div>
+            {state.placeId && <p className="mt-2 text-[10.5px] text-[var(--p-faint)]">Sample plot: the owner, survey and patta above are illustrative.</p>}
+          </div>
           <p className="truncate text-[12px] text-[var(--p-muted)]" title={state.address}>
             <MapPin size={12} className="mr-1 inline" />
             {state.address}
           </p>
         </div>
       </Section>
+      </div>
 
-      <button onClick={() => update((s) => ({ ...s, confirmed: !s.confirmed }))} className={`p-card flex w-full items-center gap-3 p-4 text-left transition ${state.confirmed ? "ring-2 ring-[var(--p-pass)]" : ""}`}>
+      <button data-coach="confirm" onClick={() => update((s) => ({ ...s, confirmed: !s.confirmed }))} className={`p-card flex w-full items-center gap-3 p-4 text-left transition ${state.confirmed ? "ring-2 ring-[var(--p-pass)]" : ""}`}>
         <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md border-2 ${state.confirmed ? "border-[var(--p-pass)] bg-[var(--p-pass)] text-white" : "border-[var(--p-faint)]"}`}>{state.confirmed && <Check size={14} />}</span>
         <span className="text-[13px] leading-snug">
           <b>The customer confirms</b> this plot: {Math.round(m.areaSqft).toLocaleString("en-IN")} sq ft, {m.widthM.toFixed(2)} m × {m.depthM.toFixed(2)} m.

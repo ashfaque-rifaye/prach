@@ -34,6 +34,7 @@ export function MapCanvas({
   const g = useRef<typeof google.maps | null>(null);
   const pinMarker = useRef<google.maps.Marker | null>(null);
   const poly = useRef<google.maps.Polygon | null>(null);
+  const halo = useRef<google.maps.Polygon | null>(null);
   const handles = useRef<google.maps.Marker[]>([]);
   const sideLabels = useRef<google.maps.Marker[]>([]);
   const osmLayer = useRef<google.maps.Polygon[]>([]);
@@ -123,20 +124,39 @@ export function MapCanvas({
     if (!corners || mode === "pin") {
       poly.current?.setMap(null);
       poly.current = null;
+      halo.current?.setMap(null);
+      halo.current = null;
       fitted.current = "";
       clear();
       return;
     }
-    if (!poly.current) poly.current = new gm.Polygon({ map: m, strokeColor: "#e0734a", strokeWeight: 3, fillColor: "#e0734a", fillOpacity: 0.18, clickable: false, zIndex: 3 });
+    if (!poly.current) {
+      poly.current = new gm.Polygon({ map: m, strokeColor: "#ff8a5c", strokeWeight: 3, strokeOpacity: 1, fillColor: "#e0734a", fillOpacity: 0.24, zIndex: 3 });
+      // Drag the whole frame to slide it onto the plot.
+      poly.current.addListener("dragend", () => {
+        const path = poly.current?.getPath();
+        if (!path || path.getLength() !== 4) return;
+        const next = [0, 1, 2, 3].map((i) => ({ lat: path.getAt(i).lat(), lng: path.getAt(i).lng() })) as PlotFrame["corners"];
+        cb.current.onCorners(next);
+      });
+    }
+    if (!halo.current) halo.current = new gm.Polygon({ map: m, strokeColor: "#ffffff", strokeWeight: 7, strokeOpacity: 0.85, fillOpacity: 0, clickable: false, zIndex: 2 });
     poly.current.setPath(corners);
     poly.current.setMap(m);
+    poly.current.setOptions({ draggable: mode === "frame", clickable: mode === "frame", cursor: "move" } as google.maps.PolygonOptions);
+    halo.current.setPath(corners);
+    halo.current.setMap(m);
     clear();
     if (mode !== "frame") return;
     const fitKey = `${mode}-${corners[0].lat.toFixed(5)}`;
     if (fitted.current !== fitKey && !fitted.current.startsWith(`${mode}-`)) {
       const b = new gm.LatLngBounds();
       corners.forEach((c) => b.extend(c));
-      m.fitBounds(b, 140);
+      m.fitBounds(b, 70);
+      // frame closely: a 9 m plot should fill a good part of the view
+      gm.event.addListenerOnce(m, "idle", () => {
+        if ((m.getZoom() ?? 0) < 20) m.setZoom(20);
+      });
     }
     fitted.current = fitKey;
     const names = ["Front left", "Front right", "Rear right", "Rear left"];
@@ -146,7 +166,7 @@ export function MapCanvas({
         position: c,
         draggable: true,
         title: `${names[i]} corner — drag to the boundary stone`,
-        icon: { path: gm.SymbolPath.CIRCLE, scale: 8, fillColor: "#ffffff", fillOpacity: 1, strokeColor: "#e0734a", strokeWeight: 3 },
+        icon: { path: gm.SymbolPath.CIRCLE, scale: 10, fillColor: "#ffffff", fillOpacity: 1, strokeColor: "#e0734a", strokeWeight: 4 },
         zIndex: 6,
       });
       h.addListener("drag", (e: google.maps.MapMouseEvent) => {
@@ -154,11 +174,19 @@ export function MapCanvas({
         const next = [...corners] as PlotFrame["corners"];
         next[i] = { lat: e.latLng.lat(), lng: e.latLng.lng() };
         poly.current?.setPath(next);
+        halo.current?.setPath(next);
       });
       h.addListener("dragend", (e: google.maps.MapMouseEvent) => {
         if (!e.latLng) return;
         const next = [...corners] as PlotFrame["corners"];
         next[i] = { lat: e.latLng.lat(), lng: e.latLng.lng() };
+        // Never let the frame fold over or collapse: every side at least 2 m, a real area, no crossing edges.
+        if (!validFrame(next)) {
+          poly.current?.setPath(corners);
+          halo.current?.setPath(corners);
+          h.setPosition(corners[i]);
+          return;
+        }
         cb.current.onCorners(next);
       });
       handles.current.push(h);
@@ -168,7 +196,17 @@ export function MapCanvas({
     for (let i = 0; i < 4; i++) {
       const a = corners[i],
         b = corners[(i + 1) % 4];
-      const mid = { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 };
+      // label sits just outside its edge, so the long sides of a narrow plot never overlap
+      const cLat = corners.reduce((t, q) => t + q.lat, 0) / 4,
+        cLng = corners.reduce((t, q) => t + q.lng, 0) / 4;
+      const mLat = (a.lat + b.lat) / 2,
+        mLng = (a.lng + b.lng) / 2;
+      const k = Math.cos((cLat * Math.PI) / 180);
+      const dx = (mLng - cLng) * k,
+        dy = mLat - cLat;
+      const dl = Math.hypot(dx, dy) || 1;
+      const out = 3.2 / 111320; // ~3 m outward
+      const mid = { lat: mLat + (dy / dl) * out, lng: mLng + ((dx / dl) * out) / k };
       sideLabels.current.push(
         new gm.Marker({
           map: m,
@@ -195,4 +233,15 @@ export function MapCanvas({
       )}
     </div>
   );
+}
+
+/** A frame is usable when it is a simple quadrilateral with sides of at least 2 m and some area. */
+export function validFrame(c: PlotFrame["corners"]) {
+  const ms = measureFrame(c);
+  const sides = [ms.sides.front, ms.sides.right, ms.sides.rear, ms.sides.left];
+  if (Math.min(...sides) < 2 || ms.areaM2 < 12) return false;
+  const P = c.map((p) => ({ x: p.lng * Math.cos((p.lat * Math.PI) / 180), y: p.lat }));
+  const cross = (a: { x: number; y: number }, b: { x: number; y: number }, q: { x: number; y: number }) => (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x);
+  const hit = (a: number, b: number, c2: number, d: number) => cross(P[a], P[b], P[c2]) * cross(P[a], P[b], P[d]) < 0 && cross(P[c2], P[d], P[a]) * cross(P[c2], P[d], P[b]) < 0;
+  return !hit(0, 1, 2, 3) && !hit(1, 2, 3, 0);
 }

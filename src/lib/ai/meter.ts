@@ -7,7 +7,7 @@ import path from "node:path";
  * and a hard budget stops calls once spend reaches PRACH_AI_BUDGET_USD.
  */
 
-export type Provider = "anthropic" | "gemini-studio" | "gemini-vertex";
+export type Provider = "anthropic" | "gemini-studio" | "gemini-vertex" | "google-speech";
 
 /** USD per million tokens, [input, output]. Only these models may be called. */
 export const PRICES: Record<string, [number, number]> = {
@@ -15,6 +15,10 @@ export const PRICES: Record<string, [number, number]> = {
   "claude-sonnet-5-5": [2, 10],
   "gemini-2.5-flash": [0.3, 2.5],
   "gemini-3.1-flash-lite": [0.25, 1.5],
+  // Speech, priced per million units: Chirp 3 HD voice per character ($30 / 1M chars),
+  // Chirp 3 speech-to-text per second (~$0.016 / minute = $266.67 / 1M seconds).
+  "chirp3-hd": [30, 0],
+  "chirp3-stt": [266.67, 0],
 };
 export const ALLOWED = new Set(Object.keys(PRICES));
 

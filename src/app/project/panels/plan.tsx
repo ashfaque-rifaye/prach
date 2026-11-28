@@ -242,6 +242,15 @@ export function PlanPanel({ state, d, update, say, placement }: { state: Project
       </Section>
 
       <Section kicker="Suggested by Prach" title="Layouts that fit the plot" right={<Icon3D name="plan" size={30} />}>
+        {d.plan.notes.length > 0 && (
+          <div className="space-y-1.5">
+            {d.plan.notes.map((n) => (
+              <p key={n} className="rounded-xl bg-[rgba(201,138,23,.12)] px-3 py-2 text-[12px] leading-snug text-[#8a5d0c]">
+                {n}
+              </p>
+            ))}
+          </div>
+        )}
         <div className="space-y-2.5">
           {state.plans.map((p) => {
             const f = p.floors.find((x) => x.use === "home") ?? p.floors[0];
@@ -269,6 +278,7 @@ export function PlanPanel({ state, d, update, say, placement }: { state: Project
         </div>
       </Section>
 
+      <div data-coach="upload" className="space-y-3">
       <Section kicker="Already have a plan?" title="Upload the architect's drawing">
         <div className="grid grid-cols-2 gap-2">
           <button className="p-card flex flex-col items-start gap-1.5 p-3.5 text-left hover:-translate-y-0.5" onClick={() => setTrace(true)}>
@@ -309,6 +319,7 @@ export function PlanPanel({ state, d, update, say, placement }: { state: Project
           </a>
         </div>
       </Section>
+      </div>
 
       {custom && (
         <Section kicker="Place it" title="Where the building sits on the plot">

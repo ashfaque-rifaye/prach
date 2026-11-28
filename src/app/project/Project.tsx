@@ -4,12 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { Icon3D, Logo, type Icon3DName } from "@/components/Icon3D";
+import { Coach } from "./Coach";
 import { ArrowLeft, ArrowRight, LoaderCircle } from "lucide-react";
 import { parseOverpass, readSite, type OsmData } from "@/lib/site/osm";
 import type { LatLng } from "@/lib/site/geo";
 import { measureFrame, type PlotFrame } from "@/lib/project/frame";
 import { PLACES, type Place } from "@/lib/project/places";
-import { derive, initialProject, refreshPlans, type ProjectState } from "@/lib/project/project";
+import { derive, initialProject, programToProposal, refreshPlans, type ProjectState } from "@/lib/project/project";
 import { setbacksForPlan } from "@/lib/project/rules";
 import type { Floor, Room } from "@/lib/project/plan";
 import { MapCanvas } from "./MapCanvas";
@@ -20,7 +21,7 @@ import { PlanBoard, PlanPanel } from "./panels/plan";
 import { TwinPanel, TwinToolbar, RoomHover } from "./panels/twin";
 import { RulesPanel, rulePins } from "./panels/rules";
 import { ApprovalBoard, ApprovalPanel } from "./panels/approval";
-import { Assistant } from "./Assistant";
+import { Guide, type AgentAction } from "./Guide";
 
 export type StepId = "pin" | "frame" | "site" | "plan" | "twin" | "rules" | "submit";
 
@@ -72,7 +73,7 @@ export default function Project() {
   const [progressText, setProgressText] = useState("");
   const [view, setView] = useState<ViewState>({ focus: "all", labels: typeof window === "undefined" || window.innerWidth >= 640, hour: 15, progress: null, cutaway: 1, layer: "clay", existing: true });
   const twin = useRef<TwinHandle>(null);
-  const [tour, setTour] = useState<number | null>(null);
+  const [coach, setCoach] = useState<number | null>(null);
   const [welcome, setWelcome] = useState(!saved.state);
 
   // persist
@@ -181,22 +182,62 @@ export default function Project() {
   };
   const idx = STEPS.findIndex((s) => s.id === step);
 
-  // Guided tour: walks a sample project through all seven steps.
-  useEffect(() => {
-    if (tour === null) return;
-    const t = window.setTimeout(() => {
-      if (tour >= STEPS.length - 1) return setTour(null);
-      go(STEPS[tour + 1].id);
-      setTour(tour + 1);
-    }, tour === 4 ? 11000 : 8000);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tour]);
+  // Guided onboarding: loads the sample plot, then spotlights each control in turn.
   const startTour = () => {
     setWelcome(false);
     const place = PLACES[0];
-    start(place.at, place.address, place, "frame").then(() => setTour(1));
+    const begin = () => window.setTimeout(() => setCoach(0), 500);
+    if (state?.placeId === place.id) {
+      go("frame");
+      begin();
+    } else start(place.at, place.address, place, "frame").then(begin);
   };
+  // The guide agent's actions: change the brief, pick a layout, fix every rule, move, look.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const acts = (e as CustomEvent<AgentAction[]>).detail ?? [];
+      for (const a of acts) {
+        if (a.type === "go" && typeof a.step === "string") go(a.step as StepId);
+        if (a.type === "guide") setCoach(0);
+        if (a.type === "brief")
+          update((s) => {
+            const cur = s.plans.find((p) => p.id === s.planId);
+            const patch: Partial<ProjectState["program"]> = {};
+            if (typeof a.bhk === "number") patch.bhk = Math.max(1, Math.min(3, a.bhk)) as 1 | 2 | 3;
+            if (a.unitsPerFloor === 1 || a.unitsPerFloor === 2) patch.unitsPerFloor = a.unitsPerFloor;
+            if (typeof a.storeys === "number") patch.storeys = Math.max(1, Math.min(4, a.storeys));
+            if (typeof a.stilt === "boolean") patch.stilt = a.stilt;
+            if (typeof a.stairHead === "boolean") patch.stairHead = a.stairHead;
+            const program = { ...s.program, ...patch };
+            const u = program.unitsPerFloor * program.storeys || 1;
+            let n = refreshPlans({ ...s, program, proposal: programToProposal(s.proposal, program, u) });
+            // keep the design we had, so old and new can be compared side by side
+            if (cur && cur.source === "suggested") {
+              const earlier = { ...cur, id: `earlier-${Date.now().toString(36)}`, source: "edited" as const, name: `Earlier proposal · ${cur.name.replace(/^Option [A-C] · /, "")}` };
+              n = { ...n, plans: [...n.plans.filter((p) => !p.id.startsWith("earlier-")), earlier] };
+            }
+            return n;
+          });
+        if (a.type === "plan" && typeof a.option === "string")
+          update((s) => {
+            const sug = s.plans.filter((p) => p.source === "suggested");
+            const pick = sug["ABC".indexOf(a.option as string)];
+            return pick ? { ...s, planId: pick.id } : s;
+          });
+        if (a.type === "fixAll") {
+          go("rules");
+          window.setTimeout(() => window.dispatchEvent(new Event("prach-fixall")), 450);
+        }
+        if (a.type === "view" && typeof a.name === "string") {
+          if (canvasKind !== "twin") go("twin");
+          window.setTimeout(() => twin.current?.view(a.name as never), 500);
+        }
+      }
+    };
+    window.addEventListener("prach-agent", on);
+    return () => window.removeEventListener("prach-agent", on);
+  });
+
   const next = () => idx < STEPS.length - 1 && go(STEPS[idx + 1].id);
   const prev = () => idx > 0 && go(STEPS[idx - 1].id);
 
@@ -223,7 +264,7 @@ export default function Project() {
           <Logo size={32} />
           <span className="hidden sm:inline">Prach</span>
         </Link>
-        <nav className="no-scrollbar mx-auto flex min-w-0 items-center gap-1 overflow-x-auto rounded-full bg-[var(--p-sunk)] p-1">
+        <nav data-coach="steps" className="no-scrollbar mx-auto flex min-w-0 items-center gap-1 overflow-x-auto rounded-full bg-[var(--p-sunk)] p-1">
           {STEPS.map((s, i) => {
             const on = s.id === step;
             const done = i < idx;
@@ -244,7 +285,7 @@ export default function Project() {
             </button>
           )}
           <button onClick={startTour} className="p-btn h-9 text-[12.5px]">
-            <Icon3D name="tour" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">Tour</span>
+            <Icon3D name="tour" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">Guide</span>
           </button>
           <Link href="/authority" className="p-btn h-9 text-[12.5px]">
             <Icon3D name="officer" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">Officer desk</span>
@@ -271,7 +312,7 @@ export default function Project() {
 
       <main className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3 lg:flex-row">
         {/* canvas */}
-        <section className="relative h-[58vh] shrink-0 overflow-hidden rounded-[26px] border border-[var(--p-line)] bg-[#e9e2d6] lg:h-auto lg:flex-1">
+        <section data-coach={canvasKind === "map" ? "map" : "canvas"} className="relative h-[58vh] shrink-0 overflow-hidden rounded-[26px] border border-[var(--p-line)] bg-[#e9e2d6] lg:h-auto lg:flex-1">
           {canvasKind === "map" && (
             <MapCanvas mode={step === "pin" ? "pin" : "frame"} pin={pin} corners={state?.corners ?? null} osm={osm} onPin={(p) => setPin(p)} onCorners={setCorners} />
           )}
@@ -315,21 +356,6 @@ export default function Project() {
           {canvasKind === "plan" && state && d && <PlanBoard state={state} d={d} origin={origin} picked={picked} setPicked={setPicked} update={update} />}
           {canvasKind === "approval" && state && d && <ApprovalBoard state={state} d={d} origin={origin} />}
 
-          {tour !== null && (
-            <div className="absolute inset-x-3 top-3 z-20 mx-auto max-w-xl rounded-2xl bg-[var(--p-ink)]/92 p-3.5 text-[#fbf8f2] shadow-xl backdrop-blur">
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-[11px] opacity-70">Tour · {tour + 1}/7</span>
-                <span className="text-[13px] font-semibold">{STEPS[tour].title}</span>
-                <button onClick={() => setTour(null)} className="ml-auto rounded-full bg-white/15 px-2.5 py-0.5 text-[11px]">
-                  Stop
-                </button>
-              </div>
-              <p className="mt-1 text-[12.5px] leading-snug opacity-90">{STEPS[tour].tour}</p>
-              <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/15">
-                <div className="h-full rounded-full bg-[var(--p-accent)]" style={{ width: `${((tour + 1) / 7) * 100}%` }} />
-              </div>
-            </div>
-          )}
           {welcome && step === "pin" && !busy && (
             <div className="absolute inset-0 z-10 grid place-items-center bg-[#1b1a17]/35 p-4 backdrop-blur-[2px]">
               <div className="p-card w-full max-w-lg p-6">
@@ -351,7 +377,7 @@ export default function Project() {
                 </ol>
                 <div className="mt-5 flex flex-wrap gap-2">
                   <button onClick={startTour} className="p-btn p-btn-accent">
-                    <Icon3D name="tour" size={24} className="-my-1 -ml-1" /> Take the 2-minute tour
+                    <Icon3D name="tour" size={24} className="-my-1 -ml-1" /> Show me how, on a sample plot
                   </button>
                   <button onClick={() => setWelcome(false)} className="p-btn">
                     Start with an address
@@ -408,8 +434,9 @@ export default function Project() {
           )}
         </aside>
       </main>
+      <Coach i={coach} setI={setCoach} go={go} step={step} />
 
-      {state && d && <Assistant state={state} d={d} />}
+      {state && d && <Guide state={state} d={d} step={step} />}
       <AnimatePresence>
         {toast && (
           <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }} className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[var(--p-ink)] px-5 py-2.5 text-[13px] font-medium text-[#fbf8f2] shadow-xl">

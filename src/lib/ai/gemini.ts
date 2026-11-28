@@ -18,7 +18,7 @@ export const studioReady = () => !!process.env.GEMINI_API_KEY && process.env.PRA
 export const vertexReady = () => !!process.env.GOOGLE_CLOUD_PROJECT && process.env.PRACH_AI === "on";
 
 let tok: { v: string; until: number } | null = null;
-function adcToken(): Promise<string> {
+export function adcToken(): Promise<string> {
   if (tok && tok.until > Date.now()) return Promise.resolve(tok.v);
   return new Promise((res, rej) => {
     const cmd = process.platform === "win32" ? "gcloud.cmd" : "gcloud";

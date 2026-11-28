@@ -1,22 +1,14 @@
 "use client";
 
-import { Icon3D } from "@/components/Icon3D";
-import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { Send, X } from "lucide-react";
 import { SQFT_PER_M2 } from "@/lib/site/geo";
 import type { Derived, ProjectState } from "@/lib/project/project";
 import { indoreLimits } from "@/lib/project/rules";
 import { ruleItems } from "./panels/rules";
 import { inr } from "./kit";
 
-/**
- * "Ask Prach". Answers from the project's own rule engine (deterministic,
- * always on); when the operator switches Claude on, open questions go to the
- * model with the same facts as context.
- */
+/** Rule-engine answers and the project context the Prach guide (Guide.tsx) sends to the AI. */
 
-function contextOf(s: ProjectState, d: Derived) {
+export function contextOf(s: ProjectState, d: Derived) {
   const items = ruleItems(s, d);
   return [
     `Address: ${s.address}. Region: ${s.region}. Authority: ${d.route.authority.name}; route: ${d.route.title} (${d.route.sla}).`,
@@ -57,99 +49,4 @@ export function localAnswer(q: string, s: ProjectState, d: Derived): string {
     return r.length ? r.map((x) => `${x.title}: ${x.proposed}. ${x.fix ?? ""}`).join("\n") : "Every room meets the size, light and ventilation norms Prach checks.";
   }
   return `${f.verdict === "not-approvable" ? `${fails.length} thing${fails.length > 1 ? "s" : ""} would be rejected` : f.verdict === "conditional" ? "Approvable, with items to confirm" : "Ready to file"} with ${d.route.authority.short} (${d.route.title}). Try asking: "why would it be rejected", "can I add a floor", "what are the fees", "how long will it take", or "which documents".`;
-}
-
-const SUGGEST = ["Why would it be rejected?", "Can I add a floor?", "What are the fees?", "How long will approval take?", "Which documents do I need?", "Are the rooms big enough?"];
-
-export function Assistant({ state, d }: { state: ProjectState; d: Derived }) {
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const [msgs, setMsgs] = useState<{ who: "you" | "prach"; text: string; ai?: boolean }[]>([]);
-  const [ai, setAi] = useState<boolean | null>(null);
-  const [busy, setBusy] = useState(false);
-  const end = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open || ai !== null) return;
-    fetch("/api/assist")
-      .then((r) => r.json())
-      .then((j) => setAi(!!j.ai))
-      .catch(() => setAi(false));
-  }, [open, ai]);
-  useEffect(() => {
-    end.current?.scrollIntoView({ behavior: "smooth" });
-  }, [msgs]);
-  useEffect(() => {
-    const t = () => setOpen((o) => !o);
-    window.addEventListener("prach-ask", t);
-    return () => window.removeEventListener("prach-ask", t);
-  }, []);
-
-  const ask = async (text: string) => {
-    if (!text.trim()) return;
-    setQ("");
-    setMsgs((m) => [...m, { who: "you", text }]);
-    if (ai) {
-      setBusy(true);
-      try {
-        const r = await fetch("/api/assist", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: text, context: contextOf(state, d) }) });
-        const j = await r.json();
-        setMsgs((m) => [...m, { who: "prach", text: j.answer ?? localAnswer(text, state, d), ai: !!j.answer }]);
-      } catch {
-        setMsgs((m) => [...m, { who: "prach", text: localAnswer(text, state, d) }]);
-      } finally {
-        setBusy(false);
-      }
-    } else setMsgs((m) => [...m, { who: "prach", text: localAnswer(text, state, d) }]);
-  };
-
-  return (
-    <>
-      <button onClick={() => setOpen((o) => !o)} className="fixed bottom-5 right-5 z-50 flex h-12 items-center gap-2 rounded-full bg-[var(--p-ink)] px-4 text-[13px] font-semibold text-white shadow-xl lg:hidden" aria-label="Ask Prach">
-        {open ? <X size={17} /> : <Icon3D name="ask" size={24} className="-my-1 -ml-1" />} {open ? "Close" : "Ask Prach"}
-      </button>
-      <AnimatePresence>
-        {open && (
-          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }} className="p-card fixed bottom-20 right-4 z-50 flex max-h-[70vh] w-[min(380px,calc(100vw-32px))] flex-col overflow-hidden lg:bottom-auto lg:right-[450px] lg:top-16">
-            <div className="border-b border-[var(--p-line)] px-4 py-3">
-              <p className="flex items-center gap-2 text-[14px] font-semibold">
-                <Icon3D name="ask" size={26} className="-my-1" /> Ask Prach about this project
-              </p>
-              <p className="text-[11px] text-[var(--p-muted)]">{ai ? "Claude answers, grounded in this project's rule checks." : "Answers from Prach's rule engine, with this project's numbers."}</p>
-            </div>
-            <div className="p-scroll min-h-[160px] flex-1 space-y-2 overflow-y-auto px-4 py-3">
-              {msgs.length === 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {SUGGEST.map((x) => (
-                    <button key={x} onClick={() => ask(x)} className="rounded-full bg-[var(--p-sunk)] px-3 py-1.5 text-left text-[12px] hover:bg-white">
-                      {x}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {msgs.map((m, i) => (
-                <div key={i} className={`max-w-[92%] whitespace-pre-line rounded-2xl px-3 py-2 text-[12.5px] leading-snug ${m.who === "you" ? "ml-auto bg-[var(--p-ink)] text-white" : "bg-[var(--p-sunk)]"}`}>
-                  {m.text}
-                  {m.ai && <span className="mt-1 block text-[10px] text-[var(--p-muted)]">Claude · check with the authority</span>}
-                </div>
-              ))}
-              {busy && <div className="w-16 rounded-2xl bg-[var(--p-sunk)] px-3 py-2 text-[12px]">…</div>}
-              <div ref={end} />
-            </div>
-            <form
-              className="flex items-center gap-2 border-t border-[var(--p-line)] p-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                ask(q);
-              }}
-            >
-              <input className="p-input h-10" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask about rules, fees, rooms, time…" />
-              <button className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--p-accent)] text-white" aria-label="Send">
-                <Send size={15} />
-              </button>
-            </form>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </>
-  );
 }
