@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode, Ref } from "react";
 import type { Proposal } from "@/lib/site/feasibility";
 import { SQFT_PER_M2 } from "@/lib/site/geo";
 import type { Floor, Plan, Room, RoomKind } from "@/lib/project/plan";
@@ -37,6 +38,8 @@ export function FloorSvg({
   onRoom,
   compact,
   className = "",
+  overlay,
+  svgRef,
 }: {
   plan: Plan;
   floor: Floor;
@@ -45,6 +48,8 @@ export function FloorSvg({
   onRoom?: (r: Room) => void;
   compact?: boolean;
   className?: string;
+  overlay?: ReactNode;
+  svgRef?: Ref<SVGSVGElement>;
 }) {
   const pad = compact ? 0.4 : 2.2;
   const W = plan.w,
@@ -53,7 +58,7 @@ export function FloorSvg({
   const Y = (y: number) => D - y;
   const fs = compact ? 0 : Math.max(0.26, Math.min(0.4, W / 26));
   return (
-    <svg viewBox={vb} className={className} role="img" aria-label={`${floor.label} plan`}>
+    <svg ref={svgRef} viewBox={vb} className={className} role="img" aria-label={`${floor.label} plan`}>
       <rect x={-pad} y={-pad} width={W + pad * 2} height={D + pad * 2} fill="transparent" />
       {floor.rooms
         .filter((r) => !(floor.use === "terrace" && r.kind === "terrace" && floor.rooms.length > 1 && false))
@@ -123,6 +128,7 @@ export function FloorSvg({
           </text>
         </>
       )}
+      {overlay}
     </svg>
   );
 }

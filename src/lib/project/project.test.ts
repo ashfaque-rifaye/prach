@@ -116,3 +116,24 @@ describe("sun and CAD", () => {
     expect(q.floors[2].use).toBe("terrace");
   });
 });
+
+import { moveWall, splitRoom, wallSpan, mergeRoom } from "./plan";
+describe("plan editing", () => {
+  it("drags a shared wall and keeps rooms tiling the floor", () => {
+    const [p] = suggestPlans(7.6, 15, { bhk: 2, storeys: 1, stilt: false, unitsPerFloor: 1, stairHead: false });
+    const f = p.floors[0];
+    const bed = f.rooms.find((r) => r.name === "Bedroom 1")!;
+    const v = bed.x + bed.w;
+    const sp = wallSpan(f, "x", v, bed);
+    const g = moveWall(f, "x", v, sp.s0, sp.s1, 0.4, p.w, p.d)!;
+    expect(g).not.toBeNull();
+    const area = g.rooms.reduce((s, r) => s + r.w * r.d, 0);
+    expect(area).toBeCloseTo(f.rooms.reduce((s, r) => s + r.w * r.d, 0), 1);
+    expect(g.rooms.find((r) => r.id === bed.id)!.w).toBeCloseTo(bed.w + 0.4, 2);
+    expect(moveWall(f, "x", 0, 0, p.d, 0.5, p.w, p.d)).toBeNull();
+    const sp2 = splitRoom(g, bed.id, p.w);
+    expect(sp2.rooms.length).toBe(g.rooms.length + 1);
+    const back = mergeRoom(sp2, sp2.rooms.find((r) => r.name === "Bedroom 1 2")!.id, p.w);
+    expect(back!.rooms.length).toBe(g.rooms.length);
+  });
+});

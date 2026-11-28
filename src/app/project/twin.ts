@@ -934,6 +934,34 @@ export class TwinScene {
     return top || 8;
   }
 
+  /** The building and plot (optionally the street around it) as a binary glTF for any 3D tool. */
+  async exportGLB(withContext: boolean): Promise<Blob> {
+    const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js");
+    const root = new THREE.Group();
+    root.name = "Prach project";
+    const add = (g: THREE.Object3D, name: string) => {
+      const c = new THREE.Group();
+      c.name = name;
+      g.traverse((o) => {
+        if (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh) && o.visible && (o.material as THREE.Material).opacity !== 0) {
+          o.updateWorldMatrix(true, false);
+          const m = new THREE.Mesh(o.geometry, o.material);
+          m.applyMatrix4(o.matrixWorld);
+          c.add(m);
+        }
+      });
+      root.add(c);
+    };
+    const was = this.focus;
+    this.setFocus("all", this.showLabels);
+    add(this.house, "Building");
+    add(this.plotG, "Plot and compound wall");
+    if (withContext) add(this.world, "Street context (OpenStreetMap)");
+    this.setFocus(was, this.showLabels);
+    const out = (await new GLTFExporter().parseAsync(root, { binary: true })) as ArrayBuffer;
+    return new Blob([out], { type: "model/gltf-binary" });
+  }
+
   snapshot(): string {
     this.renderer.render(this.scene, this.camera);
     return this.canvas.toDataURL("image/png");
@@ -1022,9 +1050,14 @@ function roomWalls(t: TwinScene, r: Room, W: number, D: number, doors: Seg[], ba
     if (windows && ed.ext && ed.open && L > 1.6) {
       const isWc = r.kind === "toilet";
       if (winKinds.includes(r.kind) || isWc) {
-        const ww = isWc ? 0.6 : Math.min(1.8, L * 0.45);
-        const c = L / 2;
-        if (!gaps.some((g) => g[0] < c + ww / 2 + 0.2 && g[1] > c - ww / 2 - 0.2)) gaps.push([c - ww / 2, c + ww / 2, "win"]);
+        const ww = isWc ? 0.6 : Math.min(2.0, L * 0.45);
+        // centre it, or slide it clear of a door on the same wall
+        for (const c of [L / 2, L * 0.72, L * 0.28]) {
+          if (c - ww / 2 < 0.3 || c + ww / 2 > L - 0.3) continue;
+          if (gaps.some((g) => g[0] < c + ww / 2 + 0.2 && g[1] > c - ww / 2 - 0.2)) continue;
+          gaps.push([c - ww / 2, c + ww / 2, "win"]);
+          break;
+        }
       }
     }
     gaps.sort((a, b) => a[0] - b[0]);
@@ -1050,6 +1083,16 @@ function roomWalls(t: TwinScene, r: Room, W: number, D: number, doors: Seg[], ba
         const fr = new THREE.Mesh(new THREE.BoxGeometry(horiz ? g[1] - g[0] + 0.08 : th + 0.02, 0.06, horiz ? th + 0.02 : g[1] - g[0] + 0.08), frame);
         fr.position.copy(t.B(px, py, base + sill + 0.03));
         out.add(fr);
+        // sunshade (chajja) over outer windows, as on most Indian houses
+        if (ed.ext && r.kind !== "toilet") {
+          const proj = 0.45;
+          const ch = new THREE.Mesh(new THREE.BoxGeometry(horiz ? g[1] - g[0] + 0.3 : proj, 0.07, horiz ? proj : g[1] - g[0] + 0.3), wm);
+          const cx = horiz ? px : ed.a[0] - ed.inward[0] * (proj / 2);
+          const cy = horiz ? ed.a[1] - ed.inward[1] * (proj / 2) : py;
+          ch.position.copy(t.B(cx, cy, base + head + 0.12));
+          ch.castShadow = true;
+          out.add(ch);
+        }
       }
       s = Math.max(s, g[1]);
     }

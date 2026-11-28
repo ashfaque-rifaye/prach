@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, ArrowRight, Box, Building2, ClipboardCheck, Frame, Layers, LoaderCircle, Map as MapIcon, MapPin, PencilRuler, RotateCcw, Stamp } from "lucide-react";
+import { ArrowLeft, ArrowRight, Box, Building2, ClipboardCheck, Frame, Landmark, Layers, LoaderCircle, Map as MapIcon, MapPin, PencilRuler, Play, RotateCcw, Sparkles, Stamp } from "lucide-react";
 import { parseOverpass, readSite, type OsmData } from "@/lib/site/osm";
 import type { LatLng } from "@/lib/site/geo";
 import { measureFrame, type PlotFrame } from "@/lib/project/frame";
@@ -19,17 +19,18 @@ import { PlanBoard, PlanPanel } from "./panels/plan";
 import { TwinPanel, TwinToolbar, RoomHover } from "./panels/twin";
 import { RulesPanel, rulePins } from "./panels/rules";
 import { ApprovalBoard, ApprovalPanel } from "./panels/approval";
+import { Assistant } from "./Assistant";
 
 export type StepId = "pin" | "frame" | "site" | "plan" | "twin" | "rules" | "submit";
 
-export const STEPS: { id: StepId; n: number; title: string; short: string; icon: typeof MapPin }[] = [
-  { id: "pin", n: 1, title: "Pin the address", short: "Pin", icon: MapPin },
-  { id: "frame", n: 2, title: "Frame the plot", short: "Frame", icon: Frame },
-  { id: "site", n: 3, title: "Read 100 m around", short: "Site", icon: MapIcon },
-  { id: "plan", n: 4, title: "Plan the building", short: "Plan", icon: PencilRuler },
-  { id: "twin", n: 5, title: "3D twin", short: "3D", icon: Box },
-  { id: "rules", n: 6, title: "Rule check", short: "Rules", icon: ClipboardCheck },
-  { id: "submit", n: 7, title: "Submit for approval", short: "Approval", icon: Stamp },
+export const STEPS: { id: StepId; n: number; title: string; short: string; icon: typeof MapPin; desc: string; tour: string }[] = [
+  { id: "pin", n: 1, title: "Pin the address", short: "Pin", icon: MapPin, desc: "Find the client's plot on the satellite map.", tour: "Start from the client's address: Google search or a tap on the satellite map. No globe, straight to the plot." },
+  { id: "frame", n: 2, title: "Frame the plot", short: "Frame", icon: Frame, desc: "Draw the boundary; area and side lengths update live.", tour: "Frame the plot on the photo. Side lengths and area in sq ft, grounds and cents update as the corners move; the customer confirms." },
+  { id: "site", n: 3, title: "Read 100 m around", short: "Site", icon: MapIcon, desc: "Streets, neighbours and what the rules allow here.", tour: "Prach reads the real street from OpenStreetMap and shows, as a green box, exactly how much the rules let you build here." },
+  { id: "plan", n: 4, title: "Plan the building", short: "Plan", icon: PencilRuler, desc: "Pick a generated layout, edit walls, or upload your own.", tour: "Floor plans that fit the plot, drawn to the rules. Edit walls right here, or bring your architect's PDF, photo or CAD file." },
+  { id: "twin", n: 5, title: "3D twin", short: "3D", icon: Box, desc: "Roof-off model on its street: hover, walk in, play 4D.", tour: "The roof lifts off: every room on its real street. Hover a room, walk in, play the build month by month, export to Autodesk or Blender." },
+  { id: "rules", n: 6, title: "Rule check", short: "Rules", icon: ClipboardCheck, desc: "What you can, cannot, and should do instead.", tour: "Every rule checked and pinned on the model: you can, you cannot, and do this instead, with one-click fixes." },
+  { id: "submit", n: 7, title: "Submit for approval", short: "Approval", icon: Stamp, desc: "The right office, its form, documents, fees and tracking.", tour: "Prach picks the right office and route, fills its form, lists documents and fees, and tracks the file while the officer reviews it on their desk." },
 ];
 
 const KEY = "prach-project-v2";
@@ -68,8 +69,10 @@ export default function Project() {
   const [hover, setHover] = useState<HoverInfo | null>(null);
   const [picked, setPicked] = useState<{ room: Room; floor: Floor } | null>(null);
   const [progressText, setProgressText] = useState("");
-  const [view, setView] = useState<ViewState>({ focus: "all", labels: true, hour: 15, progress: null, cutaway: 1, layer: "clay", existing: true });
+  const [view, setView] = useState<ViewState>({ focus: "all", labels: typeof window === "undefined" || window.innerWidth >= 640, hour: 15, progress: null, cutaway: 1, layer: "clay", existing: true });
   const twin = useRef<TwinHandle>(null);
+  const [tour, setTour] = useState<number | null>(null);
+  const [welcome, setWelcome] = useState(!saved.state);
 
   // persist
   useEffect(() => {
@@ -107,7 +110,7 @@ export default function Project() {
   }, [state, osm, fetchOsm, say]);
 
   const start = useCallback(
-    async (at: LatLng, address: string, place?: Place) => {
+    async (at: LatLng, address: string, place?: Place, then: StepId = "frame") => {
       setBusy(place ? `Opening ${place.area}…` : "Reading the street from OpenStreetMap…");
       setPin(at);
       try {
@@ -118,8 +121,8 @@ export default function Project() {
         setOsm(data);
         setState(s);
         setPicked(null);
-        setView((v) => ({ ...v, focus: "all", progress: null }));
-        setStep("frame");
+        setView((v) => ({ ...v, focus: then === "twin" ? (s.plans.find((p) => p.id === s.planId)?.floors.find((f) => f.use === "home")?.level ?? 0) : "all", progress: null }));
+        setStep(then);
       } catch (e) {
         say(String((e as Error).message ?? e));
       } finally {
@@ -128,6 +131,28 @@ export default function Project() {
     },
     [fetchOsm, say],
   );
+
+  // Deep link: /project?place=velachery&step=3d opens a sample project at a step.
+  const linked = useRef(false);
+  useEffect(() => {
+    if (linked.current) return;
+    linked.current = true;
+    const q = new URLSearchParams(window.location.search);
+    const place = PLACES.find((p) => p.id === q.get("place"));
+    if (!place) return;
+    const alias: Record<string, StepId> = { "3d": "twin", approval: "submit" };
+    const want = q.get("step") ?? "frame";
+    const stepId = (alias[want] ?? (STEPS.some((x) => x.id === want) ? want : "frame")) as StepId;
+    if (state?.placeId === place.id) {
+      const home = derive(state).plan.floors.find((f) => f.use === "home")?.level ?? 0;
+      window.setTimeout(() => {
+        setStep(stepId);
+        if (stepId === "twin") setView((v) => ({ ...v, focus: home }));
+      }, 0);
+      return;
+    }
+    window.setTimeout(() => start(place.at, place.address, place, stepId), 0);
+  }, [state, start]);
 
   const d = useMemo(() => (state ? derive(state) : null), [state]);
 
@@ -154,6 +179,23 @@ export default function Project() {
     }
   };
   const idx = STEPS.findIndex((s) => s.id === step);
+
+  // Guided tour: walks a sample project through all seven steps.
+  useEffect(() => {
+    if (tour === null) return;
+    const t = window.setTimeout(() => {
+      if (tour >= STEPS.length - 1) return setTour(null);
+      go(STEPS[tour + 1].id);
+      setTour(tour + 1);
+    }, tour === 4 ? 11000 : 8000);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tour]);
+  const startTour = () => {
+    setWelcome(false);
+    const place = PLACES[0];
+    start(place.at, place.address, place, "frame").then(() => setTour(1));
+  };
   const next = () => idx < STEPS.length - 1 && go(STEPS[idx + 1].id);
   const prev = () => idx > 0 && go(STEPS[idx - 1].id);
 
@@ -198,8 +240,19 @@ export default function Project() {
           })}
         </nav>
         <div className="hidden items-center gap-2 lg:flex">
+          {state && (
+            <button onClick={() => window.dispatchEvent(new Event("prach-ask"))} className="p-btn p-btn-primary h-9 text-[12.5px]">
+              <Sparkles size={14} /> <span className="hidden xl:inline">Ask Prach</span>
+            </button>
+          )}
+          <button onClick={startTour} className="p-btn h-9 text-[12.5px]">
+            <Play size={14} /> <span className="hidden xl:inline">Tour</span>
+          </button>
+          <Link href="/authority" className="p-btn h-9 text-[12.5px]">
+            <Landmark size={14} /> <span className="hidden xl:inline">Officer desk</span>
+          </Link>
           <Link href="/studio" className="p-btn h-9 text-[12.5px]">
-            <Layers size={14} /> City 3D
+            <Layers size={14} /> <span className="hidden xl:inline">City 3D</span>
           </Link>
           {state && (
             <button
@@ -212,7 +265,7 @@ export default function Project() {
               className="p-btn h-9 text-[12.5px]"
               title="Start a new project"
             >
-              <RotateCcw size={14} /> New
+              <RotateCcw size={14} /> <span className="hidden xl:inline">New</span>
             </button>
           )}
         </div>
@@ -220,7 +273,7 @@ export default function Project() {
 
       <main className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3 lg:flex-row">
         {/* canvas */}
-        <section className="relative h-[46vh] shrink-0 overflow-hidden rounded-[26px] border border-[var(--p-line)] bg-[#e9e2d6] lg:h-auto lg:flex-1">
+        <section className="relative h-[58vh] shrink-0 overflow-hidden rounded-[26px] border border-[var(--p-line)] bg-[#e9e2d6] lg:h-auto lg:flex-1">
           {canvasKind === "map" && (
             <MapCanvas mode={step === "pin" ? "pin" : "frame"} pin={pin} corners={state?.corners ?? null} osm={osm} onPin={(p) => setPin(p)} onCorners={setCorners} />
           )}
@@ -261,8 +314,55 @@ export default function Project() {
               <p className="pointer-events-none absolute bottom-2 left-3 text-[10px] text-[var(--p-muted)]">Streets and footprints © OpenStreetMap contributors · heights estimated unless mapped</p>
             </>
           )}
-          {canvasKind === "plan" && state && d && <PlanBoard state={state} d={d} origin={origin} picked={picked} setPicked={setPicked} />}
+          {canvasKind === "plan" && state && d && <PlanBoard state={state} d={d} origin={origin} picked={picked} setPicked={setPicked} update={update} />}
           {canvasKind === "approval" && state && d && <ApprovalBoard state={state} d={d} origin={origin} />}
+
+          {tour !== null && (
+            <div className="absolute inset-x-3 top-3 z-20 mx-auto max-w-xl rounded-2xl bg-[var(--p-ink)]/92 p-3.5 text-[#fbf8f2] shadow-xl backdrop-blur">
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[11px] opacity-70">Tour · {tour + 1}/7</span>
+                <span className="text-[13px] font-semibold">{STEPS[tour].title}</span>
+                <button onClick={() => setTour(null)} className="ml-auto rounded-full bg-white/15 px-2.5 py-0.5 text-[11px]">
+                  Stop
+                </button>
+              </div>
+              <p className="mt-1 text-[12.5px] leading-snug opacity-90">{STEPS[tour].tour}</p>
+              <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/15">
+                <div className="h-full rounded-full bg-[var(--p-accent)]" style={{ width: `${((tour + 1) / 7) * 100}%` }} />
+              </div>
+            </div>
+          )}
+          {welcome && step === "pin" && !busy && (
+            <div className="absolute inset-0 z-10 grid place-items-center bg-[#1b1a17]/35 p-4 backdrop-blur-[2px]">
+              <div className="p-card w-full max-w-lg p-6">
+                <p className="p-kicker">Prach · from address to permit</p>
+                <h3 className="mt-1 text-[24px] font-semibold leading-tight tracking-tight">Plan a building, check every rule, and get it approved, in one place.</h3>
+                <ol className="mt-4 grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4">
+                  {STEPS.map((x) => {
+                    const Icon = x.icon;
+                    return (
+                      <li key={x.id} className="rounded-xl bg-[var(--p-sunk)] px-2.5 py-2">
+                        <Icon size={14} className="text-[var(--p-accent)]" />
+                        <span className="mt-1 block font-medium leading-tight">{x.title}</span>
+                      </li>
+                    );
+                  })}
+                  <li className="rounded-xl bg-[rgba(31,58,95,.1)] px-2.5 py-2">
+                    <Landmark size={14} className="text-[#1f3a5f]" />
+                    <span className="mt-1 block font-medium leading-tight">Officer reviews live</span>
+                  </li>
+                </ol>
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <button onClick={startTour} className="p-btn p-btn-accent">
+                    <Play size={15} /> Take the 2-minute tour
+                  </button>
+                  <button onClick={() => setWelcome(false)} className="p-btn">
+                    Start with an address
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           <AnimatePresence>
             {busy && (
@@ -282,6 +382,7 @@ export default function Project() {
               Step {STEPS[idx].n} of 7{state ? ` · ${PLACES.find((p) => p.id === state.placeId)?.area ?? "Your address"}` : ""}
             </p>
             <h2 className="mt-0.5 text-[22px] font-semibold tracking-tight">{STEPS[idx].title}</h2>
+            <p className="mt-0.5 text-[12.5px] text-[var(--p-muted)]">{STEPS[idx].desc}</p>
           </div>
           <div className="flex-1 space-y-6 px-5 py-5">
             {step === "pin" && <PinPanel pin={pin} state={state} busy={!!busy} onPlace={(p) => start(p.at, p.address, p)} onAddress={(at, label) => start(at, label)} onUsePin={() => pin && start(pin, `Dropped pin ${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}`)} setPin={setPin} />}
@@ -311,6 +412,7 @@ export default function Project() {
         </aside>
       </main>
 
+      {state && d && <Assistant state={state} d={d} />}
       <AnimatePresence>
         {toast && (
           <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }} className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[var(--p-ink)] px-5 py-2.5 text-[13px] font-medium text-[#fbf8f2] shadow-xl">

@@ -1,15 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Camera, Eye, Footprints, Hammer, ImageIcon, Pause, Play, Plane, Sun, Tag, Wrench, X } from "lucide-react";
+import { Box, Camera, Download, Eye, Footprints, Hammer, ImageIcon, Pause, Play, Plane, Sun, Tag, Wrench, X } from "lucide-react";
 import type { Floor, Room } from "@/lib/project/plan";
 import { fixRoom, type Derived, type ProjectState } from "@/lib/project/project";
-import { Pill, Section, Stat, StatusDot, sqft } from "../kit";
+import { Pill, Section, Seg, Stat, StatusDot, sqft } from "../kit";
+import { useMedia } from "@/lib/media";
 import type { TwinHandle } from "../TwinCanvas";
 import type { HoverInfo, ViewName } from "../twin";
 import type { ViewState } from "../Project";
 
 type Update = (fn: (s: ProjectState) => ProjectState) => void;
+
+/** Room types that share a photo. */
+const PHOTO_KIND: Partial<Record<string, string>> = { passage: "foyer", shop: "living", utility: "kitchen" };
 type SetView = (fn: (v: ViewState) => ViewState) => void;
 
 const VIEWS: [ViewName, string][] = [
@@ -47,19 +51,19 @@ export function TwinToolbar({ state, d, view, setView, twin, progressText }: { s
   return (
     <>
       {/* floors */}
-      <div className="absolute left-3 top-3 flex flex-col gap-1 rounded-2xl bg-[#fbf8f2]/92 p-1.5 shadow-lg backdrop-blur">
-        <p className="px-2 pb-0.5 pt-1 text-[10px] font-semibold uppercase tracking-[.12em] text-[var(--p-muted)]">Floors</p>
+      <div className="no-scrollbar absolute left-2 top-12 flex max-w-[calc(100%-16px)] gap-1 overflow-x-auto rounded-2xl bg-[#fbf8f2]/92 p-1 shadow-lg backdrop-blur lg:left-3 lg:top-3 lg:flex-col lg:p-1.5">
+        <p className="hidden px-2 pb-0.5 pt-1 text-[10px] font-semibold uppercase tracking-[.12em] text-[var(--p-muted)] lg:block">Floors</p>
         {[...floors].reverse().map((f) => (
-          <button key={f.level} onClick={() => setView((v) => ({ ...v, focus: f.level, progress: null }))} className={`h-8 rounded-xl px-3 text-left text-[12px] font-medium ${view.focus === f.level ? "bg-[var(--p-ink)] text-white" : "hover:bg-[var(--p-sunk)]"}`}>
+          <button key={f.level} onClick={() => setView((v) => ({ ...v, focus: f.level, progress: null }))} className={`h-8 shrink-0 rounded-xl px-3 text-left text-[12px] font-medium ${view.focus === f.level ? "bg-[var(--p-ink)] text-white" : "hover:bg-[var(--p-sunk)]"}`}>
             {f.label}
           </button>
         ))}
-        <button onClick={() => setView((v) => ({ ...v, focus: "all" }))} className={`h-8 rounded-xl px-3 text-left text-[12px] font-medium ${view.focus === "all" ? "bg-[var(--p-ink)] text-white" : "hover:bg-[var(--p-sunk)]"}`}>
+        <button onClick={() => setView((v) => ({ ...v, focus: "all" }))} className={`h-8 shrink-0 rounded-xl px-3 text-left text-[12px] font-medium ${view.focus === "all" ? "bg-[var(--p-ink)] text-white" : "hover:bg-[var(--p-sunk)]"}`}>
           Whole building
         </button>
       </div>
       {/* views */}
-      <div className="no-scrollbar absolute right-3 top-3 flex max-w-[calc(100%-170px)] gap-1 overflow-x-auto rounded-full bg-[#fbf8f2]/92 p-1 shadow-lg backdrop-blur">
+      <div className="no-scrollbar absolute left-2 right-2 top-2 flex gap-1 overflow-x-auto rounded-full bg-[#fbf8f2]/92 p-1 shadow-lg backdrop-blur lg:left-auto lg:right-3 lg:top-3 lg:max-w-[calc(100%-170px)]">
         {VIEWS.map(([v, l]) => (
           <button key={v} onClick={() => twin.current?.view(v)} className="h-8 shrink-0 rounded-full px-3 text-[12px] font-medium hover:bg-[var(--p-sunk)]">
             {l}
@@ -70,22 +74,22 @@ export function TwinToolbar({ state, d, view, setView, twin, progressText }: { s
         </button>
       </div>
       {/* bottom: cutaway, sun, 4D */}
-      <div className="absolute inset-x-3 bottom-6 flex flex-wrap items-center gap-2 rounded-2xl bg-[#fbf8f2]/92 p-2 shadow-lg backdrop-blur">
+      <div className="absolute inset-x-2 bottom-5 flex flex-wrap items-center gap-1.5 rounded-2xl bg-[#fbf8f2]/92 p-1.5 shadow-lg backdrop-blur sm:inset-x-3 sm:bottom-6 sm:gap-2 sm:p-2">
         <button onClick={() => setView((v) => ({ ...v, labels: !v.labels }))} className={`flex h-8 items-center gap-1 rounded-full px-3 text-[12px] font-medium ${view.labels ? "bg-[var(--p-ink)] text-white" : "bg-[var(--p-sunk)]"}`} title="Room names and sizes">
           <Tag size={13} /> Labels
         </button>
-        <label className="flex items-center gap-2 rounded-full bg-[var(--p-sunk)] px-3 py-1 text-[12px]" title="Lower the walls of the open floor">
+        <label className="hidden items-center gap-2 rounded-full bg-[var(--p-sunk)] px-3 py-1 text-[12px] sm:flex" title="Lower the walls of the open floor">
           <Eye size={13} /> Walls
           <input type="range" min={0.15} max={1} step={0.05} value={view.cutaway} onChange={(e) => setView((v) => ({ ...v, cutaway: +e.target.value }))} className="p-range w-20" />
         </label>
-        <label className="flex items-center gap-2 rounded-full bg-[var(--p-sunk)] px-3 py-1 text-[12px]" title="Sun on 21 December">
+        <label className="hidden items-center gap-2 rounded-full bg-[var(--p-sunk)] px-3 py-1 text-[12px] sm:flex" title="Sun on 21 December">
           <Sun size={13} className="text-[var(--p-review)]" />
           <input type="range" min={6.5} max={18} step={0.25} value={view.hour} onChange={(e) => setView((v) => ({ ...v, hour: +e.target.value }))} className="p-range w-24" />
           <span className="w-11 font-mono">
             {Math.floor(view.hour)}:{String(Math.round((view.hour % 1) * 60)).padStart(2, "0")}
           </span>
         </label>
-        <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-full bg-[var(--p-sunk)] px-2 py-1 text-[12px]">
+        <div className="flex min-w-[200px] flex-1 items-center gap-2 rounded-full bg-[var(--p-sunk)] px-2 py-1 text-[12px]">
           <button
             onClick={() => {
               if (!playing && view.progress === null) setView((v) => ({ ...v, progress: 0, focus: "all" }));
@@ -98,7 +102,7 @@ export function TwinToolbar({ state, d, view, setView, twin, progressText }: { s
           </button>
           <Hammer size={13} className="text-[var(--p-muted)]" />
           <input type="range" min={0} max={total} step={0.05} value={view.progress ?? total} onChange={(e) => setView((v) => ({ ...v, focus: "all", progress: +e.target.value >= total - 0.05 ? null : +e.target.value }))} className="p-range min-w-0 flex-1" />
-          <span className="w-[150px] truncate text-[11.5px]">{view.progress === null ? `Built · ${Math.ceil(total)} months` : `Month ${Math.floor(view.progress) + 1}: ${progressText}`}</span>
+          <span className="w-[104px] truncate text-[11.5px] sm:w-[150px]">{view.progress === null ? `Built · ${Math.ceil(total)} months` : `Month ${Math.floor(view.progress) + 1}: ${progressText}`}</span>
         </div>
       </div>
       <span className="sr-only">{state.address}</span>
@@ -169,7 +173,7 @@ export function TwinPanel({ state, d, view, setView, twin, picked, setPicked, up
             <button className="p-btn h-9 text-[12.5px]" onClick={() => twin.current?.dive(picked.floor.level, room.id)}>
               <Footprints size={14} /> Walk in
             </button>
-            <button className="p-btn h-9 text-[12.5px]" onClick={() => setPhoto(`/media/rooms/${room.kind}.jpg`)}>
+            <button className="p-btn h-9 text-[12.5px]" onClick={() => setPhoto(`/media/rooms/${PHOTO_KIND[room.kind] ?? room.kind}.jpg`)}>
               <ImageIcon size={14} /> Photoreal
             </button>
             {checks.some((c) => c.grow) && (
@@ -196,6 +200,8 @@ export function TwinPanel({ state, d, view, setView, twin, picked, setPicked, up
         </Section>
       )}
 
+      {state.placeId && <PhotoReal id={state.placeId} />}
+
       <Section kicker="Floors" title="Area by floor">
         <div className="p-card divide-y divide-[var(--p-line)]">
           {d.plan.floors.map((fl) => (
@@ -220,6 +226,7 @@ export function TwinPanel({ state, d, view, setView, twin, picked, setPicked, up
       >
         <Camera size={15} /> Save this view as an image
       </button>
+      <ExportModel twin={twin} name={state.placeId ?? "project"} />
 
       {photo && (
         <div className="fixed inset-0 z-[70] grid place-items-center bg-black/60 p-4" onClick={() => setPhoto(null)}>
@@ -248,5 +255,78 @@ export function TwinPanel({ state, d, view, setView, twin, picked, setPicked, up
         </div>
       )}
     </>
+  );
+}
+
+/** The reel's "3D render to photo": an AI photoreal made from this exact 3D frame, plus films. */
+function PhotoReal({ id }: { id: string }) {
+  const [v, setV] = useState<"top" | "34" | "film">("top");
+  const ok = useMedia(`/media/project/${id}-top.jpg`, `/media/project/${id}-34.jpg`);
+  const films = useMedia(`/media/project/${id}-flyin.mp4`);
+  if (!ok) return null;
+  const opts: ["top" | "34" | "film", string][] = [["top", "Roof off"], ["34", "Aerial"]];
+  if (films) opts.push(["film", "Films"]);
+  return (
+    <Section kicker="3D render → photo" title="See it photoreal" right={<Seg small value={v} options={opts} onChange={setV} />}>
+      {v === "film" ? (
+        <div className="space-y-2">
+          <video src={`/media/project/${id}-flyin.mp4`} className="w-full rounded-2xl" autoPlay muted loop playsInline controls />
+          <FilmIfExists src={`/media/project/${id}-dive.mp4`} />
+        </div>
+      ) : (
+        <div className="relative overflow-hidden rounded-2xl ring-1 ring-[var(--p-line)]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`/media/project/${id}-${v}.jpg`} alt={`Photoreal ${v === "top" ? "roof-off view" : "aerial view"} of this design`} className="block w-full" />
+          <figure className="absolute bottom-2 left-2 w-[30%] overflow-hidden rounded-lg bg-[#efe9df] shadow-lg ring-2 ring-white">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/media/plates/${id}-${v}.png`} alt="The 3D model frame it was made from" className="block w-full" />
+            <figcaption className="bg-white/90 px-1.5 py-0.5 text-[9.5px] font-semibold">3D model</figcaption>
+          </figure>
+          <span className="absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 font-mono text-[9.5px] text-white/85">AI illustration</span>
+        </div>
+      )}
+      <p className="text-[11.5px] leading-snug text-[var(--p-faint)]">Made in Google Flow (Nano Banana{films ? ", Veo" : ""}) from this project&apos;s 3D frames. Illustrative: the 3D model and drawings stay the source of truth.</p>
+    </Section>
+  );
+}
+
+function FilmIfExists({ src }: { src: string }) {
+  const ok = useMedia(src);
+  if (!ok) return null;
+  return <video src={src} className="w-full rounded-2xl" autoPlay muted loop playsInline controls />;
+}
+
+function ExportModel({ twin, name }: { twin: RefObject<TwinHandle | null>; name: string }) {
+  const [busy, setBusy] = useState(false);
+  const go = async (ctx: boolean) => {
+    setBusy(true);
+    try {
+      const b = await twin.current?.exportGLB(ctx);
+      if (!b) return;
+      const url = URL.createObjectURL(b);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `prach-${name}${ctx ? "-with-street" : ""}.glb`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="p-card space-y-2 p-4">
+      <p className="flex items-center gap-2 text-[13px] font-semibold">
+        <Box size={15} className="text-[var(--p-accent)]" /> Open in Autodesk, Blender or any 3D tool
+      </p>
+      <p className="text-[11.5px] leading-snug text-[var(--p-muted)]">Exports the exact model as glTF (.glb), in metres: opens in Autodesk Viewer, Revit and 3ds Max (glTF import), Blender, SketchUp and Windows 3D Viewer. Plans also export as DXF in step 4.</p>
+      <div className="flex gap-2">
+        <button className="p-btn h-9 flex-1 justify-center text-[12.5px]" disabled={busy} onClick={() => go(false)}>
+          <Download size={14} /> Building (.glb)
+        </button>
+        <button className="p-btn h-9 flex-1 justify-center text-[12.5px]" disabled={busy} onClick={() => go(true)}>
+          <Download size={14} /> With street
+        </button>
+      </div>
+    </div>
   );
 }

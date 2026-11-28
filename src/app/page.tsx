@@ -128,7 +128,13 @@ export default function Home() {
                 <PencilRuler size={18} /> Start a project <ArrowRight size={18} className="transition group-hover:translate-x-1" />
               </span>
             </div>
-            <ol className="mt-6 grid grid-cols-2 gap-2 text-[12.5px] sm:grid-cols-4 lg:grid-cols-7">
+            <div className="mt-6 grid grid-cols-3 gap-2">
+              {["velachery-top", "annanagar-34", "indore-top"].map((n) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img key={n} src={`/media/project/${n}.jpg`} alt="AI photoreal made from a Prach 3D project" className="aspect-[16/9] w-full rounded-2xl object-cover ring-1 ring-white/10" loading="lazy" />
+              ))}
+            </div>
+            <ol className="mt-3 grid grid-cols-2 gap-2 text-[12.5px] sm:grid-cols-4 lg:grid-cols-7">
               {["Pin the address", "Frame the plot", "Read 100 m around", "Plan the building", "3D twin + 4D", "Rule check", "Submit + track"].map((t, i) => (
                 <li key={t} className="rounded-2xl bg-white/[.05] px-3 py-3 ring-1 ring-white/10">
                   <span className="font-mono text-[11px] text-saffron">0{i + 1}</span>

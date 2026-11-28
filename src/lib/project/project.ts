@@ -5,7 +5,7 @@ import type { SiteRead } from "../site/osm";
 import { pickRoute, type Application, type RouteInfo } from "./approval";
 import { frameFromRect, measureFrame, type FrameMeasure, type PlotFrame } from "./frame";
 import type { Place } from "./places";
-import { growRoom, idealDepth, suggestPlans, type Plan, type Program } from "./plan";
+import { growRoom, idealDepth, suggestPlans, type Floor, type Plan, type Program } from "./plan";
 import { checkRooms, evaluateSite, regionOf, type BuildingForm, type Region, type RoomIssue } from "./rules";
 
 export interface ProjectState {
@@ -151,4 +151,15 @@ export function fixRoom(s: ProjectState, level: number, roomId: string, grow: { 
   const nid = `${plan.id.replace(/-fix\d+$/, "")}-fix${Date.now() % 100000}`;
   const adjusted: Plan = { ...q, id: nid, source: plan.source === "suggested" ? "traced" : plan.source, name: plan.name.endsWith("(adjusted)") ? plan.name : `${plan.name} (adjusted)` };
   return { ...s, plans: [...s.plans.filter((p) => p.id !== plan.id || p.source === "suggested"), adjusted], planId: nid, placement: plan.source === "suggested" ? { front: s.proposal.setbacks.front, left: s.proposal.setbacks.side1 } : s.placement };
+}
+
+/** Replace one floor of the current plan; a suggested plan becomes "Your plan (edited)". */
+export function editFloor(s: ProjectState, level: number, floor: Floor, rename?: string): ProjectState {
+  const plan = s.plans.find((p) => p.id === s.planId);
+  if (!plan) return s;
+  const fromSuggested = plan.source === "suggested";
+  const id = fromSuggested ? `edited-${Date.now().toString(36)}` : plan.id;
+  const next: Plan = { ...plan, id, source: fromSuggested ? "edited" : plan.source, name: fromSuggested ? `${rename ?? plan.name.replace(/^Option [A-C] · /, "")} (your edit)` : plan.name, floors: plan.floors.map((f) => (f.level === level ? floor : f)) };
+  const plans = fromSuggested ? [...s.plans, next] : s.plans.map((p) => (p.id === plan.id ? next : p));
+  return { ...s, plans, planId: id, placement: fromSuggested ? { front: s.proposal.setbacks.front, left: s.proposal.setbacks.side1 } : s.placement };
 }

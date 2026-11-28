@@ -14,6 +14,7 @@ export interface TwinHandle {
   dive: (level: number, roomId: string) => void;
   snapshot: () => string | null;
   totalMonths: () => number;
+  exportGLB: (withContext: boolean) => Promise<Blob | null>;
 }
 
 export interface TwinProps {
@@ -54,6 +55,7 @@ export const TwinCanvas = forwardRef<TwinHandle, TwinProps>(function TwinCanvas(
     dive: (l, r) => scene.current?.dive(l, r),
     snapshot: () => scene.current?.snapshot() ?? null,
     totalMonths: () => scene.current?.totalMonths() ?? 8,
+    exportGLB: async (c) => (scene.current ? scene.current.exportGLB(c) : null),
   }));
 
   useEffect(() => {
@@ -62,6 +64,8 @@ export const TwinCanvas = forwardRef<TwinHandle, TwinProps>(function TwinCanvas(
     s.onHover = (h) => cbs.current.onHover?.(h);
     s.onPick = (h) => cbs.current.onPick?.(h);
     scene.current = s;
+    // Dev only: lets tooling export plates for image models.
+    if (process.env.NODE_ENV !== "production") (window as unknown as { __prachTwin?: TwinScene }).__prachTwin = s;
     return () => {
       s.dispose();
       scene.current = null;

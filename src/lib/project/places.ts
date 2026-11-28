@@ -46,7 +46,7 @@ export const PLACES: Place[] = [
     surveyNo: "S.No. 000/1A (sample)",
     pattaNo: "Patta 0000 (sample)",
     route: "TN self-certified · instant",
-    photo: "/media/views/sanctioned-aerial.jpg",
+    photo: "/media/project/velachery-34.jpg",
   },
   {
     id: "annanagar",
@@ -65,7 +65,7 @@ export const PLACES: Place[] = [
     surveyNo: "T.S. No. 00/0 (sample)",
     pattaNo: "Patta 0000 (sample)",
     route: "CMDA special building · 60–90 days",
-    photo: "/media/views/built-aerial.jpg",
+    photo: "/media/project/annanagar-34.jpg",
   },
   {
     id: "indore",
@@ -84,6 +84,6 @@ export const PLACES: Place[] = [
     surveyNo: "Khasra 000/0 (sample)",
     pattaNo: "Plot 00, Scheme 54 (sample)",
     route: "IMC ABPAS fast-track · 48 h target",
-    photo: "/media/views/sanctioned-front.jpg",
+    photo: "/media/project/indore-34.jpg",
   },
 ];

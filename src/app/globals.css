@@ -402,6 +402,7 @@ select.field {
   color: var(--p-accent);
 }
 .proj .p-btn {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -552,4 +553,9 @@ select.field {
   background: rgba(27, 26, 23, 0.78);
   padding: 3px 7px;
   border-radius: 999px;
+}
+@media (max-width: 640px) {
+  .twin-room { padding: 2px 6px; font-size: 10px; }
+  .twin-room span { display: none; }
+  .twin-tag { font-size: 10px; padding: 3px 7px; }
 }

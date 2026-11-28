@@ -75,6 +75,33 @@ Without an API key the app runs in **demo mode**: the demo walk-around uses draw
 facades and model answers recorded in the live JSON shape, clearly labelled. Live inspections
 without a key still run; vision checks go to a person and tape checks are evaluated.
 
+## From address to permit (`/project`)
+
+The main journey, for a client who wants something built:
+
+1. **Pin the address**: Google Places search, GPS, or a tap on Google satellite. The map opens on the plot, not the globe.
+2. **Frame the plot**: four draggable corners on the satellite photo; side lengths and area (sq ft, sq m, grounds, cents) update live. Survey / patta numbers, then the customer confirms.
+3. **Read 100 m around**: OpenStreetMap streets (with widths), buildings, parks and trees as a clay 3D model with map layers (model, heights, figure-ground). A green box shows what the rules allow; the likely approval route is named.
+4. **Plan**: 2–3 generated floor plans that fit the footprint (banded, courtyard, open, or compact for short plots; flats two to a floor around a lift core), or the architect's own plan: trace an image or PDF over a calibrated scale, or import a DXF (rooms as closed polylines). Plans export back to DXF.
+5. **3D twin**: the roof-off building on its plot, floor by floor, with furniture; hover a room for size and rule status, click to walk in; lower the walls; winter sun and shadows; a 4D build sequence; "3D render → photo" comparison.
+6. **Rule check**: TN CDBR 2019 or MP Bhumi Vikas Rules 2012 site rules plus room sizes, light and ventilation, pinned on the model as "You cannot / Check first / You can", with "Do this instead" and one-click fixes.
+7. **Submit**: authority and route from the address (TN self-certified instant permit, GCC regular, CMDA special building, Indore IMC via ABPAS fast-track or standard), the authority's form auto-filled, documents, fees, e-sign, then a simulated tracker (queries, fee demand) to a permit whose QR opens the as-built walk-around.
+
+Also in the flow:
+
+- **Edit the plan in place**: drag any interior wall (neighbouring rooms follow), rename, retype, split or merge rooms, undo; rule checks update while you drag.
+- **Open in other 3D tools**: the 3D twin exports glTF (.glb, metres) for Autodesk Viewer / Revit / 3ds Max, Blender, SketchUp and Windows 3D Viewer; plans export as DXF.
+- **3D render to photo**: AI photoreal views made in Google Flow from the project's own 3D frames, plus a fly-in film; room types have AI photos (all labelled as illustrations).
+- **Guided tour and Ask Prach**: a 2-minute auto tour, and an assistant that answers from the project's rule checks. Setting `ANTHROPIC_API_KEY` and `PRACH_ASSIST_AI=on` lets Claude answer open questions with the same facts as context.
+
+## Building Permission Desk (`/authority`)
+
+The officer's side. Every application filed in step 7 lands in the desk's inbox (shared live across browser tabs): overview with the pre-check score, generated drawings, the 3D model with issue pins, automated scrutiny with clause links, document verification, a site-inspection checklist with measured road width, and a timeline. The officer raises a query, approves and signs, or rejects; the applicant's tracker updates instantly, and an approval issues the permit with its QR hand-off to the as-built walk-around. "Sample files" loads the three prototype applications.
+
+Sample projects: `/project?place=velachery`, `annanagar` or `indore`, optionally `&step=site|plan|3d|rules|approval`.
+
+Filing is a rehearsal: government portals do not accept filings from other apps, so each route links to the real portal. Indore rule values come from secondary summaries that disagree in places and are labelled "as summarised". Room photos and photoreal views are AI illustrations (Google Flow), marked as such.
+
 ## Prach Studio (`/studio`)
 
 One full-screen canvas for the whole life of a building permit:

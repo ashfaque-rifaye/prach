@@ -1,10 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { Combine, PencilLine, Scissors, Undo2 } from "lucide-react";
 import { Download, FileImage, FileUp, Layers, Sparkles, Wand2 } from "lucide-react";
-import { builtUp, floorArea, type Floor, type Plan, type Room } from "@/lib/project/plan";
+import { autoDoors, builtUp, floorArea, KIND_LABEL, mergeRoom, moveWall, splitRoom, wallSpan, type Floor, type Plan, type Room, type RoomKind } from "@/lib/project/plan";
 import { dxfToPlan, planToDxf } from "@/lib/project/dxf";
-import { programToProposal, refreshPlans, type Derived, type ProjectState } from "@/lib/project/project";
+import { editFloor, programToProposal, refreshPlans, type Derived, type ProjectState } from "@/lib/project/project";
 import { setbacksForPlan } from "@/lib/project/rules";
 import { download } from "@/lib/evidence";
 import { FloorSvg, SiteSvg } from "../PlanSheet";
@@ -13,26 +14,163 @@ import { TraceEditor } from "../TraceEditor";
 
 type Update = (fn: (s: ProjectState) => ProjectState) => void;
 
-export function PlanBoard({ state, d, origin, picked, setPicked }: { state: ProjectState; d: Derived; origin: { u: number; v: number }; picked: { room: Room; floor: Floor } | null; setPicked: (p: { room: Room; floor: Floor } | null) => void }) {
+export function PlanBoard({ state, d, origin, picked, setPicked, update }: { state: ProjectState; d: Derived; origin: { u: number; v: number }; picked: { room: Room; floor: Floor } | null; setPicked: (p: { room: Room; floor: Floor } | null) => void; update: Update }) {
   const plan = d.plan;
   const [sheet, setSheet] = useState<number | "site">(plan.floors.find((f) => f.use === "home")?.level ?? 0);
-  const floor = sheet === "site" ? null : (plan.floors.find((f) => f.level === sheet) ?? plan.floors[0]);
+  const [edit, setEdit] = useState(false);
+  const [draft, setDraft] = useState<Floor | null>(null);
+  const [history, setHistory] = useState<Floor[]>([]);
+  const [drag, setDrag] = useState<{ axis: "x" | "y"; v: number; s0: number; s1: number; start: number; base: Floor } | null>(null);
+  const floor0 = sheet === "site" ? null : (plan.floors.find((f) => f.level === sheet) ?? plan.floors[0]);
+  const floor = draft && floor0 && draft.level === floor0.level ? draft : floor0;
   const bad = new Set(d.rooms.filter((r) => r.status === "fail" && r.roomId).map((r) => r.roomId!));
+  const sel = picked && floor ? (floor.rooms.find((r) => r.id === picked.room.id) ?? null) : null;
+
+  const toPlan = (e: React.PointerEvent<SVGElement>) => {
+    const s = (e.currentTarget as SVGGraphicsElement).ownerSVGElement!;
+    const pt = s.createSVGPoint();
+    pt.x = e.clientX;
+    pt.y = e.clientY;
+    const p = pt.matrixTransform(s.getScreenCTM()!.inverse());
+    return { x: p.x, y: plan.d - p.y };
+  };
+  const commit = (f: Floor) => {
+    if (!floor0) return;
+    setHistory((h) => [...h.slice(-19), floor0]);
+    update((s) => editFloor(s, f.level, f));
+    setDraft(null);
+  };
+  const setRoom = (patch: Partial<Room>) => {
+    if (!floor || !sel) return;
+    const rooms = floor.rooms.map((r) => (r.id === sel.id ? { ...r, ...patch } : r));
+    commit({ ...floor, rooms, doors: floor.use === "home" ? autoDoors(rooms, plan.w) : floor.doors });
+  };
+
+  type Edge = { axis: "x" | "y"; v: number; x1: number; y1: number; x2: number; y2: number };
+  const edges: Edge[] = sel
+    ? [
+        { axis: "x", v: sel.x, x1: sel.x, y1: sel.y, x2: sel.x, y2: sel.y + sel.d },
+        { axis: "x", v: sel.x + sel.w, x1: sel.x + sel.w, y1: sel.y, x2: sel.x + sel.w, y2: sel.y + sel.d },
+        { axis: "y", v: sel.y, x1: sel.x, y1: sel.y, x2: sel.x + sel.w, y2: sel.y },
+        { axis: "y", v: sel.y + sel.d, x1: sel.x, y1: sel.y + sel.d, x2: sel.x + sel.w, y2: sel.y + sel.d },
+      ]
+    : [];
+  const handles =
+    edit && sel && floor
+      ? edges
+          .filter((g) => g.v > 0.03 && (g.axis === "x" ? Math.abs(g.v - plan.w) : Math.abs(g.v - plan.d)) > 0.03)
+          .map((g, i) => (
+            <line
+              key={i}
+              x1={g.x1}
+              y1={plan.d - g.y1}
+              x2={g.x2}
+              y2={plan.d - g.y2}
+              stroke="#e0734a"
+              strokeWidth={0.34}
+              strokeLinecap="round"
+              style={{ cursor: g.axis === "x" ? "ew-resize" : "ns-resize" }}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                (e.target as Element).setPointerCapture(e.pointerId);
+                const p = toPlan(e);
+                const sp = wallSpan(floor, g.axis, g.v, sel);
+                setDrag({ axis: g.axis, v: g.v, s0: sp.s0, s1: sp.s1, start: g.axis === "x" ? p.x : p.y, base: floor });
+              }}
+              onPointerMove={(e) => {
+                const gd = drag;
+                if (!gd) return;
+                const p = toPlan(e);
+                const delta = Math.round(((gd.axis === "x" ? p.x : p.y) - gd.start) / 0.05) * 0.05;
+                const next = moveWall(gd.base, gd.axis, gd.v, gd.s0, gd.s1, delta, plan.w, plan.d);
+                if (next) setDraft(next);
+              }}
+              onPointerUp={() => {
+                const gd = drag;
+                setDrag(null);
+                if (gd && draft) commit(draft);
+              }}
+            />
+          ))
+      : null;
+
   return (
     <div className="paper-grid absolute inset-0 flex flex-col">
       <div className="flex flex-wrap items-center gap-2 p-3">
-        <Seg small value={sheet} options={[["site", "Site plan"], ...plan.floors.map((f) => [f.level, f.label] as [number, string])]} onChange={(v) => setSheet(v)} />
-        <span className="ml-auto hidden text-[12px] text-[var(--p-muted)] sm:inline">
-          {plan.name} · {plan.w.toFixed(2)} × {plan.d.toFixed(2)} m
-        </span>
+        <Seg
+          small
+          value={sheet}
+          options={[["site", "Site plan"], ...plan.floors.map((f) => [f.level, f.label] as [number, string])]}
+          onChange={(v) => {
+            setSheet(v);
+            setDraft(null);
+          }}
+        />
+        <button
+          onClick={() => {
+            setEdit((e) => !e);
+            setDraft(null);
+          }}
+          disabled={sheet === "site"}
+          className={`ml-auto flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold text-white disabled:opacity-40 ${edit ? "bg-[var(--p-accent)]" : "bg-[var(--p-ink)]"}`}
+        >
+          <PencilLine size={13} /> {edit ? "Done editing" : "Edit this plan"}
+        </button>
       </div>
+      {edit && floor && (
+        <div className="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-2xl bg-[#fbf8f2]/95 p-2 text-[12px] shadow-sm ring-1 ring-[var(--p-line)]">
+          {sel ? (
+            <>
+              <input className="p-input h-8 text-[12.5px]" style={{ width: 170 }} value={sel.name} onChange={(e) => setRoom({ name: e.target.value })} aria-label="Room name" />
+              <select className="p-input h-8 text-[12.5px]" style={{ width: 130 }} value={sel.kind} onChange={(e) => setRoom({ kind: e.target.value as RoomKind })} aria-label="Room type">
+                {(Object.keys(KIND_LABEL) as RoomKind[]).map((k) => (
+                  <option key={k} value={k}>
+                    {KIND_LABEL[k]}
+                  </option>
+                ))}
+              </select>
+              <span className="font-mono text-[var(--p-muted)]">
+                {sel.w.toFixed(2)} × {sel.d.toFixed(2)} m · {sqft(sel.w * sel.d)}
+              </span>
+              <button className="p-btn h-8 px-3 text-[12px]" onClick={() => commit(splitRoom(floor, sel.id, plan.w))}>
+                <Scissors size={13} /> Split
+              </button>
+              <button
+                className="p-btn h-8 px-3 text-[12px]"
+                onClick={() => {
+                  const m = mergeRoom(floor, sel.id, plan.w);
+                  if (m) {
+                    commit(m);
+                    setPicked(null);
+                  }
+                }}
+              >
+                <Combine size={13} /> Merge
+              </button>
+            </>
+          ) : (
+            <span className="text-[var(--p-muted)]">Click a room, then drag its orange walls. Neighbouring rooms follow and the rule checks update as you drag.</span>
+          )}
+          <button
+            className="p-btn ml-auto h-8 px-3 text-[12px]"
+            disabled={!history.length}
+            onClick={() => {
+              const prev = history[history.length - 1];
+              setHistory((h) => h.slice(0, -1));
+              update((s) => editFloor(s, prev.level, prev));
+            }}
+          >
+            <Undo2 size={13} /> Undo
+          </button>
+        </div>
+      )}
       <div className="relative min-h-0 flex-1 px-4 pb-4">
         {floor ? (
-          <FloorSvg plan={plan} floor={floor} selected={picked?.room.id} bad={bad} onRoom={(r) => setPicked({ room: r, floor })} className="h-full w-full" />
+          <FloorSvg plan={plan} floor={floor} selected={sel?.id ?? null} bad={bad} onRoom={(r) => setPicked({ room: r, floor })} className="h-full w-full touch-none" overlay={handles} />
         ) : (
           <SiteSvg p={state.proposal} planW={plan.w} planD={plan.d} origin={origin} roadName={state.road?.name} className="h-full w-full" />
         )}
-        {picked && floor && picked.floor.level === floor.level && (
+        {picked && floor && !edit && picked.floor.level === floor.level && (
           <div className="p-card absolute right-5 top-2 w-60 p-3.5 text-[12.5px]">
             <p className="text-[14px] font-semibold">{picked.room.name}</p>
             <p className="font-mono text-[var(--p-muted)]">
@@ -48,6 +186,9 @@ export function PlanBoard({ state, d, origin, picked, setPicked }: { state: Proj
                   </li>
                 ))}
             </ul>
+            <button className="mt-2 text-[11.5px] font-semibold text-[var(--p-accent-2)]" onClick={() => setEdit(true)}>
+              Edit this room →
+            </button>
           </div>
         )}
       </div>

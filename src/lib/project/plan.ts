@@ -56,7 +56,7 @@ export interface Plan {
   id: string;
   name: string;
   summary: string;
-  source: "suggested" | "traced" | "cad";
+  source: "suggested" | "traced" | "cad" | "edited";
   w: number;
   d: number;
   floors: Floor[];
@@ -467,4 +467,97 @@ export function growRoom(plan: Plan, floorLevel: number, roomId: string, needW: 
   if (!ok) return null;
   f.doors = autoDoors(f.rooms, q.w);
   return q;
+}
+
+// ── direct editing ──
+
+/**
+ * Drag a wall: every room edge lying on the line `axis = v` within the span
+ * [s0, s1] moves by `delta` (rooms on both sides follow). Outer walls are
+ * fixed. Returns null when a room would get narrower than 0.9 m.
+ */
+export function moveWall(f: Floor, axis: "x" | "y", v: number, s0: number, s1: number, delta: number, W: number, D: number): Floor | null {
+  const e = 0.03;
+  if (v < e || (axis === "x" ? Math.abs(v - W) : Math.abs(v - D)) < e) return null;
+  const rooms = f.rooms.map((r) => ({ ...r }));
+  const nv = r2(v + delta);
+  for (const r of rooms) {
+    const a0 = axis === "x" ? r.y : r.x,
+      a1 = axis === "x" ? r.y + r.d : r.x + r.w;
+    if (Math.min(a1, s1) - Math.max(a0, s0) <= e) continue; // not alongside this wall
+    if (axis === "x") {
+      if (Math.abs(r.x + r.w - v) < e) r.w = r2(nv - r.x);
+      else if (Math.abs(r.x - v) < e) {
+        r.w = r2(r.x + r.w - nv);
+        r.x = nv;
+      }
+    } else {
+      if (Math.abs(r.y + r.d - v) < e) r.d = r2(nv - r.y);
+      else if (Math.abs(r.y - v) < e) {
+        r.d = r2(r.y + r.d - nv);
+        r.y = nv;
+      }
+    }
+    if (r.w < 0.9 || r.d < 0.9) return null;
+  }
+  return { ...f, rooms, doors: f.use === "home" ? autoDoors(rooms, W) : f.doors };
+}
+
+/** Wall span shared by all rooms along a line through the selected room's edge. */
+export function wallSpan(f: Floor, axis: "x" | "y", v: number, room: Room) {
+  const e = 0.03;
+  let s0 = axis === "x" ? room.y : room.x;
+  let s1 = axis === "x" ? room.y + room.d : room.x + room.w;
+  // The whole connected wall moves: extend through every room edge on this line that overlaps it.
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const r of f.rooms) {
+      const onLine = axis === "x" ? Math.abs(r.x + r.w - v) < e || Math.abs(r.x - v) < e : Math.abs(r.y + r.d - v) < e || Math.abs(r.y - v) < e;
+      if (!onLine) continue;
+      const a0 = axis === "x" ? r.y : r.x,
+        a1 = axis === "x" ? r.y + r.d : r.x + r.w;
+      if (Math.min(a1, s1) - Math.max(a0, s0) > e && (a0 < s0 - e || a1 > s1 + e)) {
+        s0 = Math.min(s0, a0);
+        s1 = Math.max(s1, a1);
+        grew = true;
+      }
+    }
+  }
+  return { s0, s1 };
+}
+
+/** Split a room in two across its longer side. */
+export function splitRoom(f: Floor, id: string, W: number): Floor {
+  const rooms: Room[] = [];
+  for (const r of f.rooms) {
+    if (r.id !== id) {
+      rooms.push(r);
+      continue;
+    }
+    if (r.w >= r.d) {
+      const h = r2(r.w / 2);
+      rooms.push({ ...r, w: h }, { ...r, id: nid(r.kind), x: r2(r.x + h), w: r2(r.w - h), name: `${r.name} 2` });
+    } else {
+      const h = r2(r.d / 2);
+      rooms.push({ ...r, d: h }, { ...r, id: nid(r.kind), y: r2(r.y + h), d: r2(r.d - h), name: `${r.name} 2` });
+    }
+  }
+  return { ...f, rooms, doors: f.use === "home" ? autoDoors(rooms, W) : f.doors };
+}
+
+/** Merge a room into the neighbour it shares its longest wall with. */
+export function mergeRoom(f: Floor, id: string, W: number): Floor | null {
+  const a = f.rooms.find((r) => r.id === id);
+  if (!a) return null;
+  const e = 0.03;
+  const b = f.rooms.find(
+    (o) =>
+      o !== a &&
+      ((Math.abs(o.y - a.y) < e && Math.abs(o.d - a.d) < e && (Math.abs(o.x + o.w - a.x) < e || Math.abs(a.x + a.w - o.x) < e)) ||
+        (Math.abs(o.x - a.x) < e && Math.abs(o.w - a.w) < e && (Math.abs(o.y + o.d - a.y) < e || Math.abs(a.y + a.d - o.y) < e))),
+  );
+  if (!b) return null;
+  const m: Room = { ...b, x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: r2(Math.max(a.x + a.w, b.x + b.w) - Math.min(a.x, b.x)), d: r2(Math.max(a.y + a.d, b.y + b.d) - Math.min(a.y, b.y)) };
+  const rooms = f.rooms.filter((r) => r !== a && r !== b).concat(m);
+  return { ...f, rooms, doors: f.use === "home" ? autoDoors(rooms, W) : f.doors };
 }

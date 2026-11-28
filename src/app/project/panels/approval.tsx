@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { ArrowUpRight, BadgeCheck, CircleDashed, Clock, CreditCard, Download, FastForward, FileCheck2, FileWarning, Landmark, LoaderCircle, MessageSquareWarning, Paperclip, PenLine, Play, Pause, Send, Smartphone, Sparkles } from "lucide-react";
 import { formFields, newApplicationNo, stageAt, type Application } from "@/lib/project/approval";
+import { decide, openQuery, removeFiling, saveFiling, useFiling } from "@/lib/project/filings";
 import { measureFrame } from "@/lib/project/frame";
 import { planToDxf } from "@/lib/project/dxf";
 import type { Derived, ProjectState } from "@/lib/project/project";
@@ -15,11 +16,18 @@ import { Pill, Section, inr } from "../kit";
 
 type Update = (fn: (s: ProjectState) => ProjectState) => void;
 
-function useStatus(state: ProjectState, d: Derived) {
+type Status = { index: number; blocked: "query" | "payment" | null; officerQuery?: string; rejected?: string; byOfficer?: boolean };
+
+function useStatus(state: ProjectState, d: Derived): Status | null {
   const app = state.application;
+  const filing = useFiling(app?.id);
   if (!app) return null;
-  const queryOpen = !!app.query && !app.query.answered;
-  return stageAt(d.route, app.day, app.paid, queryOpen);
+  if (filing?.status === "approved") return { index: d.route.stages.length, blocked: null, byOfficer: true };
+  const rej = filing?.status === "rejected" ? [...filing.decisions].reverse().find((x) => x.action === "rejected") : null;
+  const oq = openQuery(filing);
+  const queryOpen = (!!app.query && !app.query.answered) || !!oq;
+  const st = stageAt(d.route, app.day, app.paid, queryOpen);
+  return { ...st, blocked: oq ? "query" : st.blocked, officerQuery: oq?.text, rejected: rej?.text };
 }
 
 // ── canvas: the application file, then the tracker ──
@@ -86,7 +94,7 @@ export function ApprovalBoard({ state, d, origin }: { state: ProjectState; d: De
   );
 }
 
-function Tracker({ state, d, app, st }: { state: ProjectState; d: Derived; app: Application; st: { index: number; blocked: "query" | "payment" | null } }) {
+function Tracker({ state, d, app, st }: { state: ProjectState; d: Derived; app: Application; st: Status }) {
   const done = st.index >= d.route.stages.length;
   const [qr, setQr] = useState("");
   const permit = done ? proposalToPermit(state.proposal, d.feas, { at: state.pin, address: state.address, bearing: d.measure.bearing, groundM: 0 }) : null;
@@ -102,7 +110,8 @@ function Tracker({ state, d, app, st }: { state: ProjectState; d: Derived; app: 
       <div className="flex flex-wrap items-center gap-3 px-5 py-4">
         <div>
           <p className="p-kicker">{d.route.authority.short} · {d.route.title}</p>
-          <p className="text-[18px] font-semibold">{done ? "Permit issued" : st.blocked === "payment" ? "Waiting for your fee payment" : st.blocked === "query" ? "Query raised — your reply needed" : d.route.stages[st.index]?.title}</p>
+          <p className="text-[18px] font-semibold">{st.rejected ? "Rejected by the authority" : done ? (st.byOfficer ? "Approved by the officer · permit issued" : "Permit issued") : st.blocked === "payment" ? "Waiting for your fee payment" : st.blocked === "query" ? "Query raised — your reply needed" : d.route.stages[st.index]?.title}</p>
+          {st.rejected && <p className="mt-1 text-[12.5px] text-[var(--p-fail)]">Reason: {st.rejected}</p>}
         </div>
         <span className="ml-auto flex items-center gap-1.5 text-[12px] text-[var(--p-muted)]">
           <Clock size={13} /> Working day {app.day} · target {d.route.sla.toLowerCase()}
@@ -202,7 +211,8 @@ export function ApprovalPanel({ state, d, update, say }: { state: ProjectState; 
     const hash = (await sha256(JSON.stringify({ p: state.proposal, plan: d.plan.floors.map((f) => f.rooms) }))).slice(0, 12);
     const a: Application = { id, routeId: r.id, authority: r.authority.id, submittedAt: Date.now(), day: 0, signedBy: signer, paid: false, query: queryText && r.id !== "tn-self" ? { answered: false, text: queryText } : undefined, docs, log: [{ day: 0, text: `Filed on ${r.authority.portal.name} · e-signed by ${signer} · drawing hash ${hash}` }] };
     update((s) => ({ ...s, application: a }));
-    say(`Application ${id} filed (simulation). Watch it move through ${r.authority.short}.`);
+    saveFiling({ id, filedAt: Date.now(), state: { ...state, application: a }, status: "submitted", inspection: {}, decisions: [{ at: Date.now(), by: signer, action: "note", text: `Filed with ${r.authority.short} · ${r.title}` }] });
+    say(`Application ${id} filed. It is now on the ${r.authority.short} review desk.`);
   };
 
   return (
@@ -331,16 +341,17 @@ export function ApprovalPanel({ state, d, update, say }: { state: ProjectState; 
               <CreditCard size={15} /> Pay the fees (simulated)
             </button>
           )}
-          {st.blocked === "query" && app.query && (
+          {st.blocked === "query" && (app.query || st.officerQuery) && (
             <div className="p-card space-y-2 p-4">
               <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--p-review)]">
                 <MessageSquareWarning size={15} /> Query from {r.authority.short}
               </p>
-              <p className="text-[12.5px]">{app.query.text}</p>
+              <p className="text-[12.5px]">{st.officerQuery ?? app.query?.text}</p>
               <button
                 className="p-btn h-9 text-[12.5px]"
                 onClick={() => {
-                  update((s) => (s.application?.query ? { ...s, application: { ...s.application, query: { ...s.application.query, answered: true }, log: [...s.application.log, { day: s.application.day, text: "Reply filed with the requested document" }] } } : s));
+                  if (st.officerQuery) decide(app.id, { by: state.owner || "Applicant", action: "reply", text: "Reply filed with the requested document" }, "in-review");
+                  update((s) => (s.application ? { ...s, application: { ...s.application, query: s.application.query ? { ...s.application.query, answered: true } : undefined, log: [...s.application.log, { day: s.application.day, text: "Reply filed with the requested document" }] } } : s));
                   setAuto(true);
                 }}
               >
@@ -349,7 +360,20 @@ export function ApprovalPanel({ state, d, update, say }: { state: ProjectState; 
             </div>
           )}
           {done && <p className="text-[12.5px] text-[var(--p-muted)]">The QR on the permit opens the phone walk-around with this permit loaded, for the as-built check once construction starts.</p>}
-          <button className="p-btn h-9 w-full justify-center text-[12px]" onClick={() => update((s) => ({ ...s, application: null }))}>
+          <a href={`/authority?app=${encodeURIComponent(app.id)}`} target="_blank" rel="noreferrer" className="p-card flex items-center gap-3 p-3.5 text-[12.5px] hover:-translate-y-0.5">
+            <Landmark size={16} className="shrink-0 text-[var(--p-accent)]" />
+            <span>
+              <b>Open the authority&apos;s review desk</b>
+              <span className="block text-[var(--p-muted)]">See this file as the {r.authority.short} officer does, and act on it. Both screens update live.</span>
+            </span>
+          </a>
+          <button
+            className="p-btn h-9 w-full justify-center text-[12px]"
+            onClick={() => {
+              removeFiling(app.id);
+              update((s) => ({ ...s, application: null }));
+            }}
+          >
             Withdraw and edit the design
           </button>
         </Section>
