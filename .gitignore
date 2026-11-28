@@ -51,3 +51,6 @@ next-env.d.ts
 /public/cesium/
 /public/pdf.worker.min.mjs
 /public/media/_incoming/
+
+# AI usage log (local)
+.ai-usage/

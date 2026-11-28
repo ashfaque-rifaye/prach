@@ -9,7 +9,9 @@ import type { ModelVerdict } from "../types";
  * engine, not the models, decides deviations.
  */
 
-import { PROPOSER_FALLBACK_MODEL, PROPOSER_MODEL, VERIFIER_MODEL } from "../models";
+import { PROPOSER_MODEL, VERIFIER_FALLBACK_MODEL, VERIFIER_MODEL } from "../models";
+import { BudgetError, guard, record } from "../ai/meter";
+import { gemini, parseJson, studioReady, vertexReady } from "../ai/gemini";
 
 export { PROPOSER_MODEL, VERIFIER_MODEL };
 
@@ -79,21 +81,31 @@ async function runPass(
   system: string,
   photos: IncomingPhoto[],
 ): Promise<ModelVerdict> {
+  guard(model);
   const t0 = Date.now();
-  const response = await client.messages.parse({
-    model,
-    max_tokens: 16000,
-    system,
-    // Both models think adaptively by default; counting slab lines across
-    // several photos is worth the extra thinking, so effort is set to high.
-    output_config: { effort: "high", format: zodOutputFormat(VerdictSchema) },
-    messages: [{ role: "user", content: [...toBlocks(photos), { type: "text", text: "Return your survey as JSON." }] }],
-  });
+  let response;
+  try {
+    response = await client.messages.parse({
+      model,
+      max_tokens: 6000,
+      system,
+      // Medium effort: enough to count slab lines across photos, cheaper than high.
+      output_config: { effort: "medium", format: zodOutputFormat(VerdictSchema) },
+      messages: [{ role: "user", content: [...toBlocks(photos), { type: "text", text: "Return your survey as JSON." }] }],
+    });
+  } catch (err) {
+    record({ provider: "anthropic", endpoint: "api.anthropic.com/v1/messages", model, feature: "facade-survey", inTok: 0, outTok: 0, ms: Date.now() - t0, status: err instanceof Anthropic.APIError ? (err.status ?? "error") : "error" });
+    throw err;
+  }
+  record({ provider: "anthropic", endpoint: "api.anthropic.com/v1/messages", model, feature: "facade-survey", inTok: response.usage.input_tokens, outTok: response.usage.output_tokens, ms: Date.now() - t0, status: 200, note: response.stop_reason ?? undefined });
 
   if (response.stop_reason === "refusal" || !response.parsed_output) {
     return abstained(model, response.stop_reason === "refusal" ? "Model declined to analyse these photos" : "No structured answer returned", Date.now() - t0);
   }
-  const o = response.parsed_output;
+  return toVerdict(model, response.parsed_output, Date.now() - t0);
+}
+
+function toVerdict(model: string, o: z.infer<typeof VerdictSchema>, latencyMs: number): ModelVerdict {
   return {
     model,
     storeys: o.storeys_above_ground,
@@ -104,8 +116,35 @@ async function runPass(
     confidence: o.confidence,
     evidence: o.evidence.map((e) => ({ ...e, box: e.box ?? undefined })),
     abstain: o.abstain_reason ?? undefined,
-    latencyMs: Date.now() - t0,
+    latencyMs,
   };
+}
+
+const JSON_SHAPE = `Reply with JSON only, exactly these keys:
+{"storeys_above_ground": int|null, "stilt": "none"|"open"|"enclosed"|"unclear", "ground_floor_use": "residential"|"commercial"|"mixed"|"unclear", "rooftop": "none"|"parapet_only"|"room"|"partial_floor"|"unclear", "basement": "none"|"visible"|"unclear", "confidence": {"storeys":0-1,"stilt":0-1,"use":0-1,"rooftop":0-1,"basement":0-1}, "evidence": [{"photo": int, "field": "storeys"|"stilt"|"groundFloorUse"|"rooftop"|"basement", "note": string, "box": {"x":0-1,"y":0-1,"w":0-1,"h":0-1}|null}], "abstain_reason": string|null}`;
+
+/** Gemini re-check: Vertex AI first, AI Studio if Vertex is unreachable. */
+async function geminiPass(system: string, photos: IncomingPhoto[]): Promise<ModelVerdict> {
+  const t0 = Date.now();
+  const parts = [
+    ...photos.flatMap((p, i) => [{ text: `Photo ${i} (${p.slot}):` }, { inline_data: { mime_type: p.mediaType, data: p.base64 } }]),
+    { text: `Return your survey.
+${JSON_SHAPE}` },
+  ];
+  const order = [vertexReady() && "vertex", studioReady() && "studio"].filter(Boolean) as ("vertex" | "studio")[];
+  let last: unknown = new Error("Gemini not configured");
+  for (const via of order) {
+    try {
+      const r = await gemini({ via, feature: "facade-recheck", parts, system, json: true, maxTokens: 2000 });
+      const o = VerdictSchema.safeParse(parseJson(r.text));
+      if (!o.success) return abstained(VERIFIER_MODEL, "No structured answer returned", Date.now() - t0);
+      return toVerdict(r.model, o.data, Date.now() - t0);
+    } catch (e) {
+      last = e;
+      if (e instanceof BudgetError) break;
+    }
+  }
+  throw last;
 }
 
 export function abstained(model: string, reason: string, latencyMs = 0): ModelVerdict {
@@ -125,32 +164,24 @@ export function abstained(model: string, reason: string, latencyMs = 0): ModelVe
 
 export async function analyzeFacades(photos: IncomingPhoto[]) {
   const client = new Anthropic();
-  const settle = async (model: string, prompt: string, fallback?: string): Promise<ModelVerdict> => {
-    try {
-      return await runPass(client, model, prompt, photos);
-    } catch (err) {
-      // A 400/403/404 here usually means the model is not enabled for this
-      // organisation; retry once on the fallback so the demo keeps two models.
-      if (
-        fallback &&
-        (err instanceof Anthropic.BadRequestError || err instanceof Anthropic.PermissionDeniedError || err instanceof Anthropic.NotFoundError)
-      ) {
-        return settle(fallback, prompt);
-      }
-      const msg =
-        err instanceof Anthropic.AuthenticationError
-          ? "API key missing or invalid"
-          : err instanceof Anthropic.RateLimitError
-            ? "Rate limited, try again shortly"
-            : err instanceof Anthropic.APIError
-              ? `API error ${err.status}`
+  const why = (err: unknown) =>
+    err instanceof BudgetError
+      ? err.message
+      : err instanceof Anthropic.AuthenticationError
+        ? "API key missing or invalid"
+        : err instanceof Anthropic.RateLimitError
+          ? "Rate limited, try again shortly"
+          : err instanceof Anthropic.APIError
+            ? `API error ${err.status}`
+            : err instanceof Error && err.message.startsWith("Gemini")
+              ? err.message.slice(0, 80)
               : "Network error";
-      return abstained(model, msg);
-    }
-  };
-  const [proposer, verifier] = await Promise.all([
-    settle(PROPOSER_MODEL, PROPOSER_PROMPT, PROPOSER_FALLBACK_MODEL),
-    settle(VERIFIER_MODEL, VERIFIER_PROMPT),
-  ]);
+  const proposerP = runPass(client, PROPOSER_MODEL, PROPOSER_PROMPT, photos).catch((e) => abstained(PROPOSER_MODEL, why(e)));
+  const verifierP = geminiPass(VERIFIER_PROMPT, photos).catch(async (e) => {
+    if (e instanceof BudgetError) return abstained(VERIFIER_MODEL, e.message);
+    // Gemini down on both endpoints: Haiku re-checks so the demo keeps two models.
+    return runPass(client, VERIFIER_FALLBACK_MODEL, VERIFIER_PROMPT, photos).catch((e2) => abstained(VERIFIER_FALLBACK_MODEL, why(e2)));
+  });
+  const [proposer, verifier] = await Promise.all([proposerP, verifierP]);
   return { proposer, verifier };
 }

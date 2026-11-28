@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Check, Copy, FileImage, Plus, Ruler, Square, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Copy, FileImage, Loader2, Plus, Ruler, Sparkles, Square, Trash2, X } from "lucide-react";
 import { autoDoors, KIND_LABEL, type Floor, type Plan, type Room, type RoomKind } from "@/lib/project/plan";
 import { ROOM_FILL } from "./PlanSheet";
 
@@ -50,6 +50,11 @@ export function TraceEditor({ onClose, onDone }: { onClose: () => void; onDone: 
   const [drag, setDrag] = useState<{ a: Pt; b: Pt } | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [kind, setKind] = useState<RoomKind>("living");
+  const [ai, setAi] = useState<{ busy: boolean; msg: string | null; ok?: boolean }>({ busy: false, msg: null });
+  const [aiOn, setAiOn] = useState(false);
+  useEffect(() => {
+    fetch("/api/ai/plan").then((r) => r.json()).then((j) => setAiOn(!!j.ai)).catch(() => setAiOn(false));
+  }, []);
   const svg = useRef<SVGSVGElement>(null);
   const fileIn = useRef<HTMLInputElement>(null);
 
@@ -67,6 +72,53 @@ export function TraceEditor({ onClose, onDone }: { onClose: () => void; onDone: 
       im.src = src;
     } catch (e) {
       setErr((e as Error).message);
+    }
+  };
+
+  /** Gemini reads the sheet: outline, room boxes, overall size. The user checks and corrects. */
+  const readWithAI = async () => {
+    if (!img) return;
+    setAi({ busy: true, msg: "Reading the drawing…" });
+    try {
+      const im = new Image();
+      await new Promise((res, rej) => ((im.onload = res), (im.onerror = rej), (im.src = img.src)));
+      const k = Math.min(1, 1600 / Math.max(img.w, img.h));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.w * k);
+      c.height = Math.round(img.h * k);
+      const g = c.getContext("2d")!;
+      g.fillStyle = "#fff";
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(im, 0, 0, c.width, c.height);
+      const base64 = c.toDataURL("image/jpeg", 0.85).split(",")[1];
+      const r = await fetch("/api/ai/plan", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mediaType: "image/jpeg", base64 }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? "The AI could not read this plan");
+      type B = { x: number; y: number; w: number; h: number };
+      const px = (b: B) => ({ a: { x: b.x * img.w, y: b.y * img.h }, b: { x: (b.x + b.w) * img.w, y: (b.y + b.h) * img.h } });
+      const o = j.outline as B;
+      // Scale: median of (written size / box size) over every room that has one; else the overall dimension over the outline.
+      const ratios = (j.rooms as { box: B; size: [number, number] | null }[]).flatMap((x) => (x.size && x.box.w > 0.01 && x.box.h > 0.01 ? [x.size[0] / (x.box.w * img.w), x.size[1] / (x.box.h * img.h)] : [])).sort((p, q) => p - q);
+      const median = ratios.length >= 4 ? ratios[Math.floor(ratios.length / 2)] : null;
+      const scale = median ?? (j.width_m && o.w > 0 ? j.width_m / (o.w * img.w) : j.depth_m && o.h > 0 ? j.depth_m / (o.h * img.h) : null);
+      const mpp = scale ?? mPerPx;
+      const rooms: TRoom[] = (j.rooms as { name: string; kind: RoomKind; box: B; size: [number, number] | null }[])
+        .filter((x) => x.box.w > 0.01 && x.box.h > 0.01)
+        .map((x, i) => {
+          const r = px(x.box);
+          // A size written in the room beats the drawn box: keep the box's centre, use the written size.
+          if (x.size && mpp) {
+            const cx = (r.a.x + r.b.x) / 2, cy = (r.a.y + r.b.y) / 2, hw = x.size[0] / mpp / 2, hd = x.size[1] / mpp / 2;
+            return { id: `ai${Date.now()}-${i}`, kind: x.kind, name: x.name || KIND_LABEL[x.kind], a: { x: cx - hw, y: cy - hd }, b: { x: cx + hw, y: cy + hd } };
+          }
+          return { id: `ai${Date.now()}-${i}`, kind: x.kind, name: x.name || KIND_LABEL[x.kind], ...r };
+        });
+      setFloor({ ...floor, rooms });
+      if (scale) setMPerPx(scale);
+      setTool(scale || mPerPx ? "room" : "scale");
+      setAi({ busy: false, ok: true, msg: `${rooms.length} rooms found by ${j.model === "gemini-2.5-flash" ? "Gemini 2.5 Flash" : "Gemini 3.1 Flash-Lite"}${median ? ", scale from the room sizes written on it" : scale ? `, scale from the ${(j.width_m ?? j.depth_m).toFixed(2)} m dimension` : ". No dimension found: set the scale in step 1"}. Check each box before building.` });
+    } catch (e) {
+      setAi({ busy: false, ok: false, msg: (e as Error).message });
     }
   };
 
@@ -204,6 +256,14 @@ export function TraceEditor({ onClose, onDone }: { onClose: () => void; onDone: 
           <input ref={fileIn} type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => e.target.files?.[0] && load(e.target.files[0])} />
         </div>
         <aside className="p-scroll w-[320px] shrink-0 space-y-5 overflow-y-auto border-l border-[var(--p-line)] bg-[#f6f1e8] p-4">
+          {img && aiOn && (
+            <div className="space-y-2 rounded-2xl border border-[var(--p-line)] bg-white/70 p-3">
+              <button onClick={readWithAI} disabled={ai.busy} className="p-btn p-btn-accent w-full justify-center">
+                {ai.busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} Read it with AI
+              </button>
+              <p className={`text-[11.5px] leading-snug ${ai.ok === false ? "text-[var(--p-fail)]" : "text-[var(--p-muted)]"}`}>{ai.msg ?? "Finds the rooms and the scale for you. You check and fix them."}</p>
+            </div>
+          )}
           {tool === "scale" ? (
             <div className="space-y-3">
               <p className="p-kicker">Step 1</p>

@@ -1047,7 +1047,7 @@ function InspectPanel({ permit, inspection, ghost, setGhost, onDone, onFocus }: 
   if (!inspection || phase !== "done") {
     const steps: [WalkPhase, string][] = [
       ["photos", "Six photos sealed with GPS, time and SHA-256"],
-      ["models", "Fable 5.2 proposes · Opus 5.5 re-checks blind"],
+      ["models", "Sonnet 5.5 proposes · Gemini 2.5 Flash re-checks blind"],
       ["rules", "Rule engine compares with the sanctioned permit"],
     ];
     const order: WalkPhase[] = ["idle", "photos", "models", "rules", "done"];

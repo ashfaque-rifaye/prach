@@ -273,7 +273,7 @@ export function PlanPanel({ state, d, update, say, placement }: { state: Project
           <button className="p-card flex flex-col items-start gap-1.5 p-3.5 text-left hover:-translate-y-0.5" onClick={() => setTrace(true)}>
             <FileImage size={18} className="text-[var(--p-accent)]" />
             <span className="text-[13px] font-semibold">Image or PDF</span>
-            <span className="text-[11.5px] leading-snug text-[var(--p-muted)]">Set the scale, trace the rooms</span>
+            <span className="text-[11.5px] leading-snug text-[var(--p-muted)]">AI reads the rooms, or trace them</span>
           </button>
           <button className="p-card flex flex-col items-start gap-1.5 p-3.5 text-left hover:-translate-y-0.5" onClick={() => dxfIn.current?.click()}>
             <FileUp size={18} className="text-[var(--p-accent)]" />

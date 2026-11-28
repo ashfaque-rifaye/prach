@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { analyzeFacades } from "@/lib/vision/analyze";
+import { claudeReady } from "@/lib/ai/claude";
 
 export const maxDuration = 120;
 
@@ -38,11 +39,11 @@ function limited(ip: string): string | null {
 }
 
 export async function GET() {
-  return Response.json({ live: Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) });
+  return Response.json({ live: claudeReady() });
 }
 
 export async function POST(request: Request) {
-  if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
+  if (!claudeReady()) {
     return Response.json({ error: "Live models are not configured" }, { status: 503 });
   }
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
