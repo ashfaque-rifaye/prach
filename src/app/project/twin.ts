@@ -233,6 +233,13 @@ export class TwinScene {
     return this.P(this.origin.u + x, this.origin.v + y, h);
   }
 
+  private shiftX = 0;
+  /** Move the picture sideways (fraction of width) without moving the camera, e.g. to clear a text panel. */
+  setShift(x: number) {
+    this.shiftX = x;
+    this.resize();
+  }
+
   private resize() {
     const el = this.canvas.parentElement ?? this.canvas;
     const w = el.clientWidth || 800,
@@ -240,6 +247,8 @@ export class TwinScene {
     this.renderer.setSize(w, h, false);
     this.labels.setSize(w, h);
     this.camera.aspect = w / h;
+    if (this.shiftX) this.camera.setViewOffset(w, h, -this.shiftX * w, 0, w, h);
+    else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
   }
 

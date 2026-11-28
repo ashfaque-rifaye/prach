@@ -35,6 +35,10 @@ export interface TwinProps {
   cutaway?: number;
   layer?: "clay" | "heights" | "figure";
   initialView?: ViewName | "fly";
+  /** false: camera is driven by the page (no orbit, wheel or touch capture). */
+  interactive?: boolean;
+  /** Shift the picture right by this fraction of the width (0 = centred). */
+  shift?: number;
   onHover?: (h: HoverInfo | null) => void;
   onPick?: (h: { room: Room; floor: Floor } | null) => void;
   onProgressText?: (s: string) => void;
@@ -64,6 +68,7 @@ export const TwinCanvas = forwardRef<TwinHandle, TwinProps>(function TwinCanvas(
     s.onHover = (h) => cbs.current.onHover?.(h);
     s.onPick = (h) => cbs.current.onPick?.(h);
     scene.current = s;
+    s.controls.enabled = cbs.current.interactive !== false;
     // Dev only: lets tooling export plates for image models.
     if (process.env.NODE_ENV !== "production") (window as unknown as { __prachTwin?: TwinScene }).__prachTwin = s;
     return () => {
@@ -131,6 +136,10 @@ export const TwinCanvas = forwardRef<TwinHandle, TwinProps>(function TwinCanvas(
   }, [props.layer, ctxKey]);
 
   useEffect(() => {
+    scene.current?.setShift(props.shift ?? 0);
+  }, [props.shift]);
+
+  useEffect(() => {
     scene.current?.setSun(hour);
   }, [hour, ctxKey]);
 
@@ -141,7 +150,7 @@ export const TwinCanvas = forwardRef<TwinHandle, TwinProps>(function TwinCanvas(
 
   return (
     <div className="absolute inset-0">
-      <canvas ref={canvas} className="absolute inset-0 h-full w-full touch-none" />
+      <canvas ref={canvas} className={`absolute inset-0 h-full w-full ${props.interactive === false ? "pointer-events-none" : "touch-none"}`} />
       <div ref={layer} className="pointer-events-none absolute inset-0 [&_.twin-pin]:pointer-events-auto" />
     </div>
   );

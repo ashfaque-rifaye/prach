@@ -10,9 +10,9 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 const serif = Instrument_Serif({ variable: "--font-instrument-serif", subsets: ["latin"], weight: "400", style: ["normal", "italic"] });
 
 export const metadata: Metadata = {
-  title: "Prach — proof that what was built is what was sanctioned",
+  title: "Prach — from an address to a building permit, and proof it was built that way",
   description:
-    "Walk around a building with your phone. Prach checks it against its sanctioned permit and the building rules, and returns a rule-cited deviation memo.",
+    "Frame the plot, plan the house on its real street in 3D, check every building rule, file with GCC, CMDA or Indore IMC, then check the as-built house against its permit.",
   applicationName: "Prach",
   appleWebApp: { capable: true, title: "Prach", statusBarStyle: "black-translucent" },
 };
