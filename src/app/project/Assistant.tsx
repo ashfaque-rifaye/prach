@@ -1,5 +1,6 @@
 "use client";
 
+import { envFor, envText } from "./SiteLife";
 import { SQFT_PER_M2 } from "@/lib/site/geo";
 import type { Derived, ProjectState } from "@/lib/project/project";
 import { indoreLimits } from "@/lib/project/rules";
@@ -18,7 +19,10 @@ export function contextOf(s: ProjectState, d: Derived) {
     `Plan: ${d.plan.name}; rooms per floor: ${d.plan.floors.map((f) => `${f.label}: ${f.rooms.map((r) => `${r.name} ${r.w}x${r.d}`).join(", ")}`).join(" | ")}.`,
     `Issues: ${items.map((i) => `[${i.status}] ${i.title}: drawn ${i.proposed}; allowed ${i.required}; fix: ${i.instead} (${i.source})`).join(" || ") || "none"}.`,
     `Documents: ${d.route.documents.map((x) => x.title).join(", ")}. Fees: ${d.route.fees.map((x) => `${x.title} ${x.amount ?? "per demand notice"}`).join("; ")}.`,
-  ].join("\n");
+    envText(envFor(s.pin)),
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function localAnswer(q: string, s: ProjectState, d: Derived): string {

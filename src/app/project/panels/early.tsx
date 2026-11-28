@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteLife } from "../SiteLife";
 import { AiMark } from "@/components/AiMark";
 import { FrameCheck } from "../FrameCheck";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -317,12 +318,18 @@ export function SitePanel({ state, d, osm, view, setView, update }: { state: Pro
         </div>
         <div className="flex items-center gap-2">
           <span className="text-[12px] text-[var(--p-muted)]">Layer</span>
-          <Seg small value={view.layer} options={[["clay", "Model"], ["heights", "Heights"], ["figure", "Figure-ground"]]} onChange={(v) => setView((x) => ({ ...x, layer: v }))} />
+          <Seg small value={view.layer} options={[["clay", "Model"], ["real", "Google 3D"], ["heights", "Heights"], ["figure", "Figure"]]} onChange={(v) => setView((x) => ({ ...x, layer: v }))} />
         </div>
         <label className="flex items-center gap-2 text-[12.5px] text-[var(--p-muted)]">
           <input type="checkbox" checked={view.existing} onChange={(e) => setView((x) => ({ ...x, existing: e.target.checked }))} /> Show the existing structure on the plot (to be demolished)
         </label>
       </Section>
+
+      <div data-coach="living">
+        <Section kicker="Google Maps Platform" title="Living here">
+          <SiteLife pin={state.pin} />
+        </Section>
+      </div>
 
       <Section kicker="Confirm" title="Street and area">
         <Slider label="Road width (measure at site)" value={p.roadWidthM} min={3} max={30} step={0.1} onChange={(v) => update((s) => refreshPlans({ ...s, proposal: { ...s.proposal, roadWidthM: +v.toFixed(1) } }))} />

@@ -44,8 +44,18 @@ export async function POST(req: Request) {
     }
     parts.push({ text: `Project facts to verify against:\nOwner on the application: ${facts.owner || "(not entered)"}\nSurvey / T.S. no.: ${facts.survey || "(not entered)"}\nPlot framed: ${Math.round(facts.areaSqft)} sq ft, ${facts.widthM.toFixed(2)} m x ${facts.depthM.toFixed(2)} m\nAddress: ${facts.address}` });
     const system = `You are a document scrutiny assistant for a building-permit office in India. Read each attached ownership document and check it against the project facts: owner name matches, survey number matches, extent / area matches the framed plot within 5%, dimensions match within 0.2 m, and nothing on the document blocks a permit (encumbrance, mortgage). Note that these are watermarked demo specimens; still check their contents. One check per document, short notes, plain language, no markdown.`;
-    const via = vertexReady() ? "vertex" : "studio";
-    const r = await gemini({ via, feature: "doc-check", parts, system, schema: SCHEMA, maxTokens: 2500 });
+    let r: Awaited<ReturnType<typeof gemini>> | null = null;
+    let lastErr: unknown = null;
+    for (const via of [vertexReady() && "vertex", studioReady() && "studio"].filter(Boolean) as ("vertex" | "studio")[]) {
+      try {
+        r = await gemini({ via, feature: "doc-check", parts, system, schema: SCHEMA, maxTokens: 2500 });
+        break;
+      } catch (e) {
+        lastErr = e;
+        if (e instanceof BudgetError) throw e;
+      }
+    }
+    if (!r) throw lastErr ?? new Error("Gemini unavailable");
     const a = Answer.safeParse(parseJson(r.text));
     if (!a.success) return Response.json({ error: "The AI's answer was unclear" }, { status: 422 });
     return Response.json({ ...a.data, model: r.model });

@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { z } from "zod";
 import { BudgetError } from "@/lib/ai/meter";
 import { gemini, parseJson, studioReady, vertexReady } from "@/lib/ai/gemini";
+import { mapsFetch } from "@/lib/maps-server";
 
 /**
  * AI frame check: fetch the satellite photo around the plot, draw the user's
@@ -16,7 +17,7 @@ const Body = z.object({ corners: z.array(P).length(4), pin: P.optional() });
 
 const SIZE = 640;
 const Z = 20;
-// Google Static Maps refused (API not enabled): retry after 10 minutes, so enabling it takes effect without a restart.
+// Google Static Maps refused (API not enabled): retry after 2 minutes, so enabling it takes effect without a restart.
 let googleOffUntil = 0;
 
 const world = (lat: number, lng: number, zoom: number) => {
@@ -30,9 +31,9 @@ async function googleImage(c: { lat: number; lng: number }, corners: z.infer<typ
   if (!key || Date.now() < googleOffUntil) return null;
   const path = `color:0xff7a3cff|weight:3|fillcolor:0xff7a3c22|${[...corners, corners[0]].map((p) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`).join("|")}`;
   const u = `https://maps.googleapis.com/maps/api/staticmap?center=${c.lat},${c.lng}&zoom=${Z}&size=${SIZE}x${SIZE}&maptype=satellite&path=${encodeURIComponent(path)}&key=${key}`;
-  const r = await fetch(u, { signal: AbortSignal.timeout(12_000) });
+  const r = await mapsFetch("frame-check", "maps-static", u);
   if (r.status === 403) {
-    googleOffUntil = Date.now() + 10 * 60_000;
+    googleOffUntil = Date.now() + 2 * 60_000;
     return null;
   }
   if (!r.ok) return null;
@@ -128,8 +129,20 @@ The photo is ${SIZE}x${SIZE} px, north is up, about ${mpp.toFixed(2)} m per pixe
 Judge whether the orange outline sits on ONE real plot: its edges should follow compound walls, building edges or a clear boundary, and it should not straddle two buildings or spill onto the road.
 If it is off, say how far to move the whole outline (metres north and east, negative for south / west) and how much to rotate it (degrees clockwise) so it matches. Keep numbers small and realistic; 0 when it already fits.
 Describe what is inside (e.g. "a two-storey house", "vacant land with a tree"). Plain language, no markdown.`;
-    const via = vertexReady() ? "vertex" : "studio";
-    const r = await gemini({ via, feature: "frame-check", parts: [{ inline_data: { mime_type: img.source.startsWith("Google") ? "image/png" : "image/jpeg", data: img.buf.toString("base64") } }, { text: "Check this frame." }], system, schema: SCHEMA, maxTokens: 4000, thinkingBudget: via === "vertex" ? 1024 : undefined });
+    const parts = [{ inline_data: { mime_type: img.source.startsWith("Google") ? "image/png" : "image/jpeg", data: img.buf.toString("base64") } }, { text: "Check this frame." }];
+    // Vertex first; AI Studio if Vertex is busy (429) or down.
+    let r: Awaited<ReturnType<typeof gemini>> | null = null;
+    let lastErr: unknown = null;
+    for (const via of [vertexReady() && "vertex", studioReady() && "studio"].filter(Boolean) as ("vertex" | "studio")[]) {
+      try {
+        r = await gemini({ via, feature: "frame-check", parts, system, schema: SCHEMA, maxTokens: 4000, thinkingBudget: via === "vertex" ? 1024 : undefined });
+        break;
+      } catch (e) {
+        lastErr = e;
+        if (e instanceof BudgetError) throw e;
+      }
+    }
+    if (!r) throw lastErr ?? new Error("Gemini unavailable");
     const a = Answer.safeParse(parseJson(r.text));
     if (!a.success) return Response.json({ error: "The AI's answer was unclear. Check the frame by eye." }, { status: 422 });
     return Response.json({ ...a.data, model: r.model, source: img.source, image: `data:${img.source.startsWith("Google") ? "image/png" : "image/jpeg"};base64,${img.buf.toString("base64")}` });

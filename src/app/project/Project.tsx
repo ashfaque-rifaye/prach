@@ -1,5 +1,6 @@
 "use client";
 
+import { Real3D } from "./Real3D";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
@@ -8,7 +9,7 @@ import { Coach } from "./Coach";
 import { ArrowLeft, ArrowRight, LoaderCircle } from "lucide-react";
 import { parseOverpass, readSite, type OsmData } from "@/lib/site/osm";
 import type { LatLng } from "@/lib/site/geo";
-import { measureFrame, type PlotFrame } from "@/lib/project/frame";
+import { measureFrame, uvToLatLng, type PlotFrame } from "@/lib/project/frame";
 import { PLACES, type Place } from "@/lib/project/places";
 import { derive, initialProject, programToProposal, refreshPlans, type ProjectState } from "@/lib/project/project";
 import { setbacksForPlan } from "@/lib/project/rules";
@@ -61,7 +62,7 @@ export interface ViewState {
   hour: number;
   progress: number | null;
   cutaway: number;
-  layer: "clay" | "heights" | "figure";
+  layer: "clay" | "heights" | "figure" | "real";
   existing: boolean;
 }
 
@@ -365,7 +366,21 @@ export default function Project() {
           {canvasKind === "map" && (
             <MapCanvas mode={step === "pin" ? "pin" : "frame"} pin={pin} corners={state?.corners ?? null} osm={osm} onPin={(p) => setPin(p)} onCorners={setCorners} />
           )}
-          {canvasKind === "twin" && state && d && (
+          {canvasKind === "twin" && state && d && step === "site" && view.layer === "real" && (
+            <Real3D
+              plot={state.corners}
+              building={[
+                [0, 0],
+                [d.plan.w, 0],
+                [d.plan.w, d.plan.d],
+                [0, d.plan.d],
+              ].map(([x, y]) => uvToLatLng(d.measure, origin.u + x, origin.v + y))}
+              heightM={d.feas.heightM}
+              bearing={d.measure.bearing}
+              label={`Google photorealistic 3D · proposed ${d.feas.heightM} m on the real street`}
+            />
+          )}
+          {canvasKind === "twin" && state && d && !(step === "site" && view.layer === "real") && (
             <>
               <TwinCanvas
                 ref={twin}
@@ -384,7 +399,7 @@ export default function Project() {
                 hour={view.hour}
                 progress={step === "twin" ? view.progress : null}
                 cutaway={view.cutaway}
-                layer={step === "site" ? view.layer : "clay"}
+                layer={step === "site" && view.layer !== "real" ? view.layer : "clay"}
                 initialView={step === "site" ? "context" : step === "twin" ? "fly" : "aerial"}
                 onHover={setHover}
                 onPick={(h) => {

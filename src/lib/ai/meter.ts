@@ -7,7 +7,7 @@ import path from "node:path";
  * and a hard budget stops calls once spend reaches PRACH_AI_BUDGET_USD.
  */
 
-export type Provider = "anthropic" | "gemini-studio" | "gemini-vertex" | "google-speech";
+export type Provider = "anthropic" | "gemini-studio" | "gemini-vertex" | "google-speech" | "google-maps";
 
 /** USD per million tokens, [input, output]. Only these models may be called. */
 export const PRICES: Record<string, [number, number]> = {
@@ -19,7 +19,16 @@ export const PRICES: Record<string, [number, number]> = {
   // Chirp 3 speech-to-text per second (~$0.016 / minute = $266.67 / 1M seconds).
   "chirp3-hd": [30, 0],
   "chirp3-stt": [266.67, 0],
+  // Google Maps Platform, list prices per 1,000 requests expressed per 1M (one request = 1 unit).
+  "maps-static": [2000, 0],
+  "streetview-static": [7000, 0],
+  "streetview-meta": [0, 0],
+  "air-quality": [5000, 0],
+  "solar-insights": [10000, 0],
+  "weather-current": [150, 0],
 };
+/** Not AI models: allowed without the PRACH_AI switch, still counted against the budget. */
+export const MAPS_MODELS = new Set(["maps-static", "streetview-static", "streetview-meta", "air-quality", "solar-insights", "weather-current"]);
 export const ALLOWED = new Set(Object.keys(PRICES));
 
 export interface UsageRow {
