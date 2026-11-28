@@ -1,5 +1,6 @@
 "use client";
 
+import { AiMark } from "@/components/AiMark";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Mic, Send, Square, Volume2, VolumeX, X } from "lucide-react";
@@ -72,6 +73,18 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
     window.addEventListener("prach-ask", t);
     return () => window.removeEventListener("prach-ask", t);
   }, []);
+  // Other AI features (frame check, document check…) report through the guide, then and there.
+  const sayRef = useRef<(t: string) => void>(() => {});
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { text, speak: talk } = (e as CustomEvent<{ text: string; speak?: boolean }>).detail;
+      setHint(text);
+      window.setTimeout(() => setHint((h) => (h === text ? null : h)), 12000);
+      if (talk) sayRef.current(text);
+    };
+    window.addEventListener("prach-hint", on);
+    return () => window.removeEventListener("prach-hint", on);
+  }, []);
   // A short hint each time the step changes: the guide walks alongside the user.
   useEffect(() => {
     if (open) return;
@@ -110,6 +123,41 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
     [speak, voice],
   );
 
+  useEffect(() => {
+    sayRef.current = say;
+  }, [say]);
+
+  // Panels can hand the guide a request ("Tell the AI…" boxes).
+  const askRef = useRef<(t: string) => void>(() => {});
+  useEffect(() => {
+    const on = (e: Event) => {
+      setOpen(true);
+      askRef.current((e as CustomEvent<string>).detail);
+    };
+    window.addEventListener("prach-ask-text", on);
+    return () => window.removeEventListener("prach-ask-text", on);
+  }, []);
+
+  // Proactive: on the site step the guide reads the site out once per plot.
+  const siteRead = useRef("");
+  useEffect(() => {
+    if (step !== "site" || !ai) return;
+    const key = `${state.pin.lat.toFixed(5)},${state.pin.lng.toFixed(5)}`;
+    if (siteRead.current === key) return;
+    siteRead.current = key;
+    fetch("/api/assist", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: "In two short sentences, what should the owner know about this site before designing? Mention the road, the allowed height or floors, and any check like the airport or coast.", context: contextOf(state, d), step }) })
+      .then((r) => r.json())
+      .then((j: { answer?: string }) => {
+        if (!j.answer) return;
+        setHint(j.answer);
+        setMsgs((m) => [...m, { who: "prach", text: j.answer!, ai: true }]);
+        window.setTimeout(() => setHint((h) => (h === j.answer ? null : h)), 14000);
+        sayRef.current(j.answer);
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, ai]);
+
   const ask = async (text: string) => {
     if (!text.trim()) return;
     setQ("");
@@ -137,6 +185,10 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
       setOrb("idle");
     }
   };
+
+  useEffect(() => {
+    askRef.current = ask;
+  });
 
   const listen = async () => {
     if (rec.current) return rec.current.stop();
@@ -190,7 +242,7 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
 
   return (
     <>
-      <div data-coach="orb" className="fixed bottom-5 right-5 z-50 flex items-end gap-3 lg:bottom-6 lg:right-[452px]">
+      <div data-coach="orb" className="fixed bottom-5 left-5 z-50 flex flex-row-reverse items-end gap-3 lg:bottom-6">
         <AnimatePresence>
           {hint && !open && (
             <motion.button
@@ -198,7 +250,7 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: 8 }}
               onClick={() => setOpen(true)}
-              className="hero-amber mb-3 max-w-[260px] rounded-2xl rounded-br-md px-3.5 py-2.5 text-left text-[12.5px] leading-snug text-[#3d2e21] shadow-xl"
+              className="hero-amber mb-3 max-w-[260px] rounded-2xl rounded-bl-md px-3.5 py-2.5 text-left text-[12.5px] leading-snug text-[#3d2e21] shadow-xl"
             >
               {hint}
             </motion.button>
@@ -217,12 +269,14 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16 }}
             transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-            className="hero-amber fixed bottom-[96px] right-4 z-50 flex max-h-[72vh] w-[min(400px,calc(100vw-32px))] flex-col overflow-hidden rounded-[26px] lg:right-[452px]"
+            className="hero-amber fixed bottom-[96px] left-4 z-50 flex max-h-[72vh] w-[min(400px,calc(100vw-32px))] flex-col overflow-hidden rounded-[26px]"
           >
             <div className="flex items-center gap-3 border-b border-white/50 px-4 py-3">
               <Orb state={orb} size={44} />
               <div className="min-w-0 flex-1">
-                <p className="text-[14px] font-semibold text-[#1f160e]">Prach guide</p>
+                <p className="flex items-center gap-2 text-[14px] font-semibold text-[#1f160e]">
+                  Prach guide <AiMark size="xs" />
+                </p>
                 <p className="text-[11px] text-[#6e5c4a]">
                   {orb === "listening" ? "Listening… tap stop when done" : orb === "thinking" ? "Thinking…" : orb === "speaking" ? "Speaking" : ai ? `Claude Haiku · acts in the app${voice ? " · Chirp 3 HD voice" : ""}` : "Rule engine answers with this project's numbers"}
                 </p>

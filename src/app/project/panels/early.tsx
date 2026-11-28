@@ -1,11 +1,13 @@
 "use client";
 
+import { AiMark } from "@/components/AiMark";
+import { FrameCheck } from "../FrameCheck";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Compass, Crosshair, LoaderCircle, MapPin, Plane, RotateCw, Ruler, Search, Trees, Waves, X } from "lucide-react";
 import { newId } from "@/lib/store";
 import { COAST_CHENNAI, distanceToPolylineKm, nearestAerodrome, type LatLng } from "@/lib/site/geo";
 import { readSite, type OsmData } from "@/lib/site/osm";
-import { frameFromRect } from "@/lib/project/frame";
+import { frameFromRect, measureFrame } from "@/lib/project/frame";
 import { PLACES, type Place } from "@/lib/project/places";
 import { refreshPlans, type Derived, type ProjectState } from "@/lib/project/project";
 import { indoreLimits } from "@/lib/project/rules";
@@ -53,26 +55,9 @@ export function PinPanel({ pin, state, busy, onPlace, onAddress, onUsePin, setPi
         )}
       </Section>
 
-      <Section kicker="Prototype places" title="Or open a ready project">
-        <div className="space-y-2.5">
-          {PLACES.map((p) => (
-            <button key={p.id} onClick={() => onPlace(p)} disabled={busy} className={`p-card block w-full overflow-hidden text-left transition hover:-translate-y-0.5 ${state?.placeId === p.id ? "ring-2 ring-[var(--p-accent)]" : ""}`}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={p.photo} alt="" className="h-28 w-full object-cover" loading="lazy" onError={(e) => ((e.target as HTMLImageElement).style.display = "none")} />
-                            <div className="flex items-start justify-between gap-2 px-4 pt-3.5">
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[.1em] text-[var(--p-accent)]">{p.area}</p>
-                  <p className="mt-0.5 text-[15px] font-semibold">{p.title}</p>
-                </div>
-                <Pill tone={p.region === "indore" ? "review" : "pass"}>{p.region === "indore" ? "MP" : "TN"}</Pill>
-              </div>
-              <p className="mt-1.5 px-4 text-[12.5px] leading-snug text-[var(--p-muted)]">{p.brief}</p>
-              <p className="mt-2 px-4 pb-4 text-[11.5px] font-medium text-[var(--p-ink)]">{p.route}</p>
-            </button>
-          ))}
-        </div>
-        <p className="text-[11.5px] leading-snug text-[var(--p-faint)]">Streets and neighbouring buildings are real. Plots, owners and survey numbers are samples.</p>
-      </Section>
+      <p className="flex items-center gap-2 rounded-2xl bg-[var(--p-sunk)] px-3.5 py-3 text-[12px] leading-snug text-[var(--p-muted)]">
+        <AiMark /> After you pin, the AI checks the satellite photo around the plot and tells you if the frame needs to move.
+      </p>
     </>
   );
 }
@@ -177,6 +162,16 @@ export function FramePanel({ state, d, update }: { state: ProjectState; d: Deriv
           ))}
         </div>
       </div>
+      <FrameCheck
+        corners={state.corners}
+        pin={state.pin}
+        onApply={(corners) =>
+          update((s) => {
+            const mm = measureFrame(corners);
+            return refreshPlans({ ...s, corners, confirmed: false, proposal: { ...s.proposal, plotWidthM: +mm.widthM.toFixed(2), plotDepthM: +mm.depthM.toFixed(2) } });
+          })
+        }
+      />
       {m.skewM > 0.3 && <p className="rounded-xl bg-[rgba(201,138,23,.12)] px-3 py-2 text-[12px] text-[var(--p-review)]">The plot is not a true rectangle (corners up to {m.skewM.toFixed(1)} m off). The design uses the average: {m.widthM.toFixed(2)} × {m.depthM.toFixed(2)} m.</p>}
 
       <Section kicker="Measure" title="Match the survey sketch" right={<Ruler size={16} className="text-[var(--p-muted)]" />}>

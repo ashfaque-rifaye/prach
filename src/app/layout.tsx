@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { DemoDirector } from "@/components/DemoDirector";
 import { ThemeRoute } from "@/components/ThemeRoute";
 import { Suspense } from "react";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Aurora />
         <Suspense fallback={null}>
           <ThemeRoute />
+          <DemoDirector />
         </Suspense>
         <main className="mx-auto w-full max-w-[1120px] px-4 pb-36 pt-[max(18px,env(safe-area-inset-top))] sm:px-6">{children}</main>
         <Suspense fallback={null}>

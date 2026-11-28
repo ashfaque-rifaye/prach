@@ -39,6 +39,11 @@ const KEY = "prach-project-v2";
 
 function loadSaved(): { state: ProjectState | null; step: StepId } {
   try {
+    // "Start a project" from the homepage always begins fresh, at the user's own pin.
+    if (new URLSearchParams(window.location.search).has("new")) {
+      localStorage.removeItem(KEY);
+      return { state: null, step: "pin" };
+    }
     const raw = localStorage.getItem(KEY);
     if (!raw) return { state: null, step: "pin" };
     const j = JSON.parse(raw) as { state: ProjectState; step: StepId };
@@ -74,7 +79,6 @@ export default function Project() {
   const [view, setView] = useState<ViewState>({ focus: "all", labels: typeof window === "undefined" || window.innerWidth >= 640, hour: 15, progress: null, cutaway: 1, layer: "clay", existing: true });
   const twin = useRef<TwinHandle>(null);
   const [coach, setCoach] = useState<number | null>(null);
-  const [welcome, setWelcome] = useState(!saved.state);
 
   // persist
   useEffect(() => {
@@ -184,7 +188,9 @@ export default function Project() {
 
   // Guided onboarding: loads the sample plot, then spotlights each control in turn.
   const startTour = () => {
-    setWelcome(false);
+    try {
+      localStorage.setItem("prach-onboarded", "1");
+    } catch {}
     const place = PLACES[0];
     const begin = () => window.setTimeout(() => setCoach(0), 500);
     if (state?.placeId === place.id) {
@@ -192,6 +198,30 @@ export default function Project() {
       begin();
     } else start(place.at, place.address, place, "frame").then(begin);
   };
+  // First visit: the guided tour starts on its own (re-run any time from the ? button).
+  const firstRun = useRef(false);
+  useEffect(() => {
+    if (firstRun.current) return;
+    firstRun.current = true;
+    if (new URLSearchParams(window.location.search).has("new")) window.history.replaceState(null, "", "/project");
+    let seen = true;
+    try {
+      seen = localStorage.getItem("prach-onboarded") === "1";
+    } catch {}
+    const deep = new URLSearchParams(window.location.search).has("place");
+    if (!seen && !deep) window.setTimeout(() => startTour(), 700);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const newProject = () => {
+    try {
+      localStorage.removeItem(KEY);
+    } catch {}
+    setState(null);
+    setOsm(null);
+    setStep("pin");
+    setPin(null);
+  };
+
   // The guide agent's actions: change the brief, pick a layout, fix every rule, move, look.
   useEffect(() => {
     const on = (e: Event) => {
@@ -247,6 +277,25 @@ export default function Project() {
       const proposal = { ...s.proposal, plotWidthM: +m.widthM.toFixed(2), plotDepthM: +m.depthM.toFixed(2) };
       return refreshPlans({ ...s, corners: c, confirmed: false, proposal });
     });
+
+  // demo director hooks: pin anywhere, slide the frame
+  useEffect(() => {
+    // demo director hooks
+    const demo = (e: Event) => {
+      const x = (e as CustomEvent<{ op: string; lat?: number; lng?: number; address?: string; north?: number; east?: number }>).detail;
+      if (x.op === "pin" && x.lat !== undefined && x.lng !== undefined) {
+        setPin({ lat: x.lat, lng: x.lng });
+        start({ lat: x.lat, lng: x.lng }, x.address ?? "Pinned plot", undefined, "frame");
+      }
+      if (x.op === "shift" && state) {
+        const M = 111_320;
+        const k = Math.cos((state.pin.lat * Math.PI) / 180);
+        setCorners(state.corners.map((q) => ({ lat: q.lat + (x.north ?? 0) / M, lng: q.lng + (x.east ?? 0) / (M * k) })) as PlotFrame["corners"]);
+      }
+    };
+    window.addEventListener("prach-demo", demo);
+    return () => window.removeEventListener("prach-demo", demo);
+  });
 
   const chooseCustomPlacement = (front: number, left: number) =>
     update((s) => {
@@ -356,37 +405,6 @@ export default function Project() {
           {canvasKind === "plan" && state && d && <PlanBoard state={state} d={d} origin={origin} picked={picked} setPicked={setPicked} update={update} />}
           {canvasKind === "approval" && state && d && <ApprovalBoard state={state} d={d} origin={origin} />}
 
-          {welcome && step === "pin" && !busy && (
-            <div className="absolute inset-0 z-10 grid place-items-center bg-[#1b1a17]/35 p-4 backdrop-blur-[2px]">
-              <div className="p-card w-full max-w-lg p-6">
-                <p className="p-kicker">Prach · from address to permit</p>
-                <h3 className="mt-1 text-[24px] font-semibold leading-tight tracking-tight">Plan a building, check every rule, and get it approved, in one place.</h3>
-                <ol className="mt-4 grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4">
-                  {STEPS.map((x) => {
-                    return (
-                      <li key={x.id} className="rounded-xl bg-[var(--p-sunk)] px-2.5 py-2">
-                        <Icon3D name={x.icon} size={34} />
-                        <span className="mt-1 block font-medium leading-tight">{x.title}</span>
-                      </li>
-                    );
-                  })}
-                  <li className="rounded-xl bg-[rgba(31,58,95,.1)] px-2.5 py-2">
-                    <Icon3D name="officer" size={34} />
-                    <span className="mt-1 block font-medium leading-tight">Officer reviews live</span>
-                  </li>
-                </ol>
-                <div className="mt-5 flex flex-wrap gap-2">
-                  <button onClick={startTour} className="p-btn p-btn-accent">
-                    <Icon3D name="tour" size={24} className="-my-1 -ml-1" /> Show me how, on a sample plot
-                  </button>
-                  <button onClick={() => setWelcome(false)} className="p-btn">
-                    Start with an address
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
           <AnimatePresence>
             {busy && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-20 grid place-items-center bg-[#efe9df]/70 backdrop-blur-sm">
@@ -434,7 +452,7 @@ export default function Project() {
           )}
         </aside>
       </main>
-      <Coach i={coach} setI={setCoach} go={go} step={step} />
+      <Coach i={coach} setI={setCoach} go={go} step={step} onFinish={newProject} />
 
       {state && d && <Guide state={state} d={d} step={step} />}
       <AnimatePresence>

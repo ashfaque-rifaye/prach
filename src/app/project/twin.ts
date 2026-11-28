@@ -375,7 +375,12 @@ export class TwinScene {
       items.push({ el, pri });
     });
     items.sort((a, b) => b.pri - a.pri);
+    // Text panels over the 3D (captions, cards, toolbars) are occupied space: tags never cover words.
     const taken: DOMRect[] = [];
+    document.querySelectorAll<HTMLElement>("[data-occlude]").forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) taken.push(r);
+    });
     for (const { el } of items) {
       const r = el.getBoundingClientRect();
       if (r.width === 0) continue;

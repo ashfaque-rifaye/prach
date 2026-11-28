@@ -1,5 +1,6 @@
 "use client";
 
+import { AiMark } from "@/components/AiMark";
 import { Icon3D } from "@/components/Icon3D";
 import { useRef, useState } from "react";
 import { Combine, PencilLine, Scissors, Undo2 } from "lucide-react";
@@ -240,6 +241,21 @@ export function PlanPanel({ state, d, update, say, placement }: { state: Project
           </label>
         </div>
       </Section>
+
+      <form
+        className="flex items-center gap-2 rounded-2xl border border-[rgba(224,115,74,.35)] bg-gradient-to-br from-[#fff6ea] to-[#fbe9d6] p-2 pl-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const f = e.currentTarget.elements.namedItem("want") as HTMLInputElement;
+          if (!f.value.trim()) return;
+          window.dispatchEvent(new CustomEvent("prach-ask-text", { detail: f.value }));
+          f.value = "";
+        }}
+      >
+        <AiMark label={null} size="xs" />
+        <input name="want" className="h-9 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[#a08b74]" placeholder="Tell the AI: e.g. 3 BHK, pooja room, stilt parking" />
+        <button className="h-9 rounded-xl bg-[var(--p-ink)] px-3 text-[12px] font-semibold text-white">Redraw</button>
+      </form>
 
       <Section kicker="Suggested by Prach" title="Layouts that fit the plot" right={<Icon3D name="plan" size={30} />}>
         {d.plan.notes.length > 0 && (

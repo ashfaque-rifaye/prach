@@ -1,5 +1,6 @@
 "use client";
 
+import { DocCheck } from "../DocCheck";
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { ArrowUpRight, BadgeCheck, CircleDashed, Clock, CreditCard, Download, FastForward, FileCheck2, FileWarning, Landmark, LoaderCircle, MessageSquareWarning, Paperclip, PenLine, Play, Pause, Send, Smartphone, Sparkles } from "lucide-react";
@@ -300,6 +301,7 @@ export function ApprovalPanel({ state, d, update, say }: { state: ProjectState; 
             >
               <Sparkles size={13} /> Fill with sample documents (demo)
             </button>
+            <DocCheck docs={docs} state={state} d={d} />
             <button className="p-btn h-9 w-full justify-center text-[12.5px]" onClick={() => download(`prach-${r.authority.id}-drawings.dxf`, planToDxf(d.plan), "application/dxf")}>
               <Download size={13} /> Download drawings (DXF)
             </button>

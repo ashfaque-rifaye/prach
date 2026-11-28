@@ -6,11 +6,10 @@ import Link from "next/link";
 import { motion } from "motion/react";
 import { ArrowRight, ArrowUpRight, MapPin, ShieldCheck, Sparkles } from "lucide-react";
 import { PLACES } from "@/lib/project/places";
-import { RULES } from "@/lib/rules/packs";
-import { CountUp } from "@/components/ui";
 import { AsBuiltWatch } from "@/components/AsBuiltWatch";
 import { StoryReel } from "./StoryReel";
 import { HeroFilm } from "./HeroFilm";
+import { DataStory } from "./DataStory";
 import { Welcome } from "./Welcome";
 import { useSample } from "./useSample";
 
@@ -48,7 +47,10 @@ export default function Home() {
               {l}
             </a>
           ))}
-          <Link href="/project" className="p-btn p-btn-primary ml-auto h-9 px-4 text-[13px]">
+          <button onClick={() => window.dispatchEvent(new Event("prach-demo-start"))} className="ml-auto hidden items-center gap-1.5 rounded-full px-3 py-2 text-[13px] font-semibold text-[var(--p-accent-2)] hover:bg-white/60 sm:flex">
+            ▶ Watch the demo
+          </button>
+          <Link href="/project?new=1" className="p-btn p-btn-primary h-9 px-4 text-[13px]">
             Start a project <ArrowRight size={14} />
           </Link>
         </nav>
@@ -59,36 +61,7 @@ export default function Home() {
 
       <HeroCity sample={sample} />
 
-      {/* proof strip */}
-      <section className="relative z-10 -mt-[1px] bg-[var(--p-bg)] px-4 py-16 md:px-10">
-        <motion.div {...rise} className="mx-auto grid max-w-[1100px] gap-4 md:grid-cols-[1.3fr_1fr_1fr]">
-          <div>
-            <p className="p-kicker">Why this matters</p>
-            <h2 className="mt-2 font-serif text-[40px] leading-[1.02] tracking-[-0.01em] sm:text-[52px]">
-              Permits take months.
-              <br />
-              <span className="italic text-[var(--p-accent)]">Nobody checks what gets built.</span>
-            </h2>
-          </div>
-          <div className="hero-glass rounded-3xl p-6">
-            <p className="font-mono text-[44px] font-semibold leading-none text-[var(--p-fail)]">
-              <CountUp to={51} />%
-            </p>
-            <p className="mt-2 text-[13px] leading-snug text-[var(--p-muted)]">of buildings auditors physically checked in Madhya Pradesh broke their permit.</p>
-          </div>
-          <div className="hero-glass rounded-3xl p-6">
-            <p className="font-mono text-[44px] font-semibold leading-none">
-              <CountUp to={2} /> <span className="text-[20px] text-[var(--p-muted)]">of</span> <CountUp to={33018} duration={2} />
-            </p>
-            <p className="mt-2 text-[13px] leading-snug text-[var(--p-muted)]">
-              permissions were inspected after approval, 2018–21.{" "}
-              <a href={RULES.cag_mp.source} target="_blank" rel="noreferrer" className="underline decoration-black/20 underline-offset-2">
-                CAG Report 5 of 2025
-              </a>
-            </p>
-          </div>
-        </motion.div>
-      </section>
+      <DataStory />
 
       <StoryReel sample={sample} />
 
@@ -140,7 +113,7 @@ export default function Home() {
               <span className="grid h-16 w-16 place-items-center rounded-2xl bg-[#f6f1e8]/95 shadow-[0_8px_24px_-10px_rgba(0,0,0,.5)] ring-1 ring-white/40"><Icon3D name="owners" size={50} /></span>
               <h3 className="mt-16 font-serif text-[36px] leading-none">For owners & architects</h3>
               <p className="mt-2 max-w-[40ch] text-[14px] opacity-85">Frame, plan, see it in 3D, fix every rule before filing, and track the file to the permit.</p>
-              <Link href="/project" className="p-btn mt-5 h-10 bg-white/90 text-[13px]">
+              <Link href="/project?new=1" className="p-btn mt-5 h-10 bg-white/90 text-[13px]">
                 Start a project <ArrowRight size={14} />
               </Link>
             </div>
@@ -202,7 +175,7 @@ export default function Home() {
                 <Logo size={44} /> Prach
               </p>
               <p className="mt-2 max-w-[40ch] text-[13px] opacity-70">From an address to a building permit, and proof it was built that way.</p>
-              <Link href="/project" className="p-btn p-btn-accent mt-5 h-10 text-[13px]">
+              <Link href="/project?new=1" className="p-btn p-btn-accent mt-5 h-10 text-[13px]">
                 Start a project <ArrowRight size={14} />
               </Link>
             </div>

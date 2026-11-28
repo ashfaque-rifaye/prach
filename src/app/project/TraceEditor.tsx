@@ -1,5 +1,6 @@
 "use client";
 
+import { AiMark } from "@/components/AiMark";
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, FileImage, Loader2, Plus, Ruler, Sparkles, Square, Trash2, X } from "lucide-react";
 import { autoDoors, KIND_LABEL, type Floor, type Plan, type Room, type RoomKind } from "@/lib/project/plan";
@@ -259,7 +260,7 @@ export function TraceEditor({ onClose, onDone }: { onClose: () => void; onDone: 
           {img && aiOn && (
             <div className="space-y-2 rounded-2xl border border-[var(--p-line)] bg-white/70 p-3">
               <button onClick={readWithAI} disabled={ai.busy} className="p-btn p-btn-accent w-full justify-center">
-                {ai.busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} Read it with AI
+                {ai.busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} Read it with AI <AiMark label={null} size="xs" />
               </button>
               <p className={`text-[11.5px] leading-snug ${ai.ok === false ? "text-[var(--p-fail)]" : "text-[var(--p-muted)]"}`}>{ai.msg ?? "Finds the rooms and the scale for you. You check and fix them."}</p>
             </div>

@@ -98,7 +98,7 @@ export function HeroFilm() {
             </h1>
             <p className="mt-4 max-w-[40ch] text-[15px] leading-relaxed text-[#3d2e21]">Get your building permit in India digitally. Prach turns your address into a plan that passes every rule, files it with the authority, and proves it was built that way.</p>
             <div className="mt-7 flex flex-wrap gap-3">
-              <Link href="/project" className="p-btn p-btn-accent h-12 px-6 text-[14.5px] shadow-[0_10px_30px_-10px_rgba(201,90,51,.8)]">
+              <Link href="/project?new=1" className="p-btn p-btn-accent h-12 px-6 text-[14.5px] shadow-[0_10px_30px_-10px_rgba(201,90,51,.8)]">
                 Start a project <ArrowRight size={16} />
               </Link>
               <a href="#street" className="p-btn h-12 border-white/60 bg-[rgba(255,248,236,.55)] px-6 text-[14.5px] backdrop-blur">

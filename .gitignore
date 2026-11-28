@@ -54,3 +54,4 @@ next-env.d.ts
 
 # AI usage log (local)
 .ai-usage/
+.osm-cache/
