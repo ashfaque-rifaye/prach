@@ -1,7 +1,7 @@
 "use client";
 
+import { Icon3D } from "./Icon3D";
 import { useState } from "react";
-import { ScanLine } from "lucide-react";
 import { CompareSlider } from "./CompareSlider";
 import { useMedia } from "@/lib/media";
 
@@ -19,7 +19,7 @@ export function AsBuiltWatch({ href, light = true }: { href?: string; light?: bo
   return (
     <div className={light ? "p-card overflow-hidden" : "glass overflow-hidden p-1.5"}>
       <div className="flex items-center gap-2 px-4 pb-2 pt-3.5">
-        <ScanLine size={15} className="text-[var(--p-accent,#ffa24a)]" />
+        <Icon3D name="asbuilt" size={28} className="-my-1" />
         <p className="text-[13.5px] font-semibold">After the permit: what the as-built check catches</p>
         <button onClick={() => setFilm((f) => !f)} className={`ml-auto shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${light ? "bg-[var(--p-sunk)]" : "bg-white/10"}`}>
           {film ? "Compare" : "Play film"}

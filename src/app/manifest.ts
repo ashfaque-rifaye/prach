@@ -2,14 +2,16 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Prach — permit match checks",
+    name: "Prach — from an address to a building permit",
     short_name: "Prach",
-    description: "Check a building against its sanctioned permit with a phone walk-around.",
+    description: "Pin the plot, plan in 3D on the real street, check every building rule, file with the authority, and prove it was built that way.",
     start_url: "/",
     display: "standalone",
-    background_color: "#05060e",
-    theme_color: "#05060e",
-    orientation: "portrait",
-    icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
+    background_color: "#efe9df",
+    theme_color: "#efe9df",
+    icons: [
+      { src: "/icons/logo-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/icons/logo-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+    ],
   };
 }

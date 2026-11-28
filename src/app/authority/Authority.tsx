@@ -1,8 +1,9 @@
 "use client";
 
+import { Icon3D } from "@/components/Icon3D";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, BadgeCheck, Building2, CheckCheck, CircleX, ClipboardList, FileText, Inbox, Landmark, LoaderCircle, MapPin, MessageSquareWarning, PenLine, Plus, Ruler, ScanSearch, Sparkles, Trash2 } from "lucide-react";
+import { ArrowUpRight, BadgeCheck, CheckCheck, CircleX, ClipboardList, FileText, Inbox, LoaderCircle, MapPin, MessageSquareWarning, PenLine, Plus, Ruler, ScanSearch, Sparkles, Trash2 } from "lucide-react";
 import { parseOverpass, readSite, type OsmData } from "@/lib/site/osm";
 import { SQFT_PER_M2 } from "@/lib/site/geo";
 import { PLACES } from "@/lib/project/places";
@@ -78,9 +79,7 @@ export default function Authority() {
   return (
     <div className="proj fixed inset-0 z-40 flex flex-col overflow-hidden">
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-[var(--p-line)] px-4">
-        <span className="grid h-8 w-8 place-items-center rounded-xl bg-[#1f3a5f] text-white">
-          <Landmark size={16} />
-        </span>
+        <Icon3D name="authority" size={36} className="-my-1" />
         <div className="min-w-0">
           <p className="text-[14px] font-semibold leading-tight">Building Permission Desk</p>
           <p className="text-[10.5px] text-[var(--p-muted)]">Prach for authorities · scrutiny, site inspection and decision</p>
@@ -89,7 +88,7 @@ export default function Authority() {
           <Seg small value={desk} options={[["all", "All desks"], ["gcc", "GCC"], ["cmda", "CMDA"], ["dtcp", "DTCP"], ["imc", "IMC Indore"]]} onChange={setDesk} />
         </div>
         <Link href="/project" className="p-btn h-9 text-[12.5px]">
-          <Building2 size={14} /> Applicant view
+          <Icon3D name="logo" size={20} className="-my-1 -ml-1" /> Applicant view
         </Link>
       </header>
 

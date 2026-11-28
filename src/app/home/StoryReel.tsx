@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon3D } from "@/components/Icon3D";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
@@ -61,7 +62,10 @@ export function StoryReel({ sample }: { sample: Sample | null }) {
           {/* caption */}
           <AnimatePresence mode="wait">
             <motion.div key={S.n} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: 0.45 }} className="hero-glass rounded-3xl p-6">
-              <p className="font-mono text-[12px] text-[var(--p-accent)]">Step {S.n} of 07</p>
+              <div className="flex items-center gap-3">
+                <Icon3D name={(["pin", "frame", "site", "plan", "twin", "rules", "submit"] as const)[Number(S.n) - 1]} size={52} className="-my-2 -ml-1" />
+                <p className="font-mono text-[12px] text-[var(--p-accent)]">Step {S.n} of 07</p>
+              </div>
               <h3 className="mt-1 font-serif text-[34px] leading-[1.02] tracking-[-0.01em]">{S.title}</h3>
               <p className="mt-2 text-[14px] leading-relaxed text-[var(--p-muted)]">{S.body}</p>
               <Link href={`/project?place=velachery&step=${S.step}`} className="mt-4 inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--p-accent-2)]">

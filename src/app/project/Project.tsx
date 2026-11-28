@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, ArrowRight, Box, Building2, ClipboardCheck, Frame, Landmark, Layers, LoaderCircle, Map as MapIcon, MapPin, PencilRuler, Play, RotateCcw, Sparkles, Stamp } from "lucide-react";
+import { Icon3D, Logo, type Icon3DName } from "@/components/Icon3D";
+import { ArrowLeft, ArrowRight, LoaderCircle } from "lucide-react";
 import { parseOverpass, readSite, type OsmData } from "@/lib/site/osm";
 import type { LatLng } from "@/lib/site/geo";
 import { measureFrame, type PlotFrame } from "@/lib/project/frame";
@@ -23,14 +24,14 @@ import { Assistant } from "./Assistant";
 
 export type StepId = "pin" | "frame" | "site" | "plan" | "twin" | "rules" | "submit";
 
-export const STEPS: { id: StepId; n: number; title: string; short: string; icon: typeof MapPin; desc: string; tour: string }[] = [
-  { id: "pin", n: 1, title: "Pin the address", short: "Pin", icon: MapPin, desc: "Find the client's plot on the satellite map.", tour: "Start from the client's address: Google search or a tap on the satellite map. No globe, straight to the plot." },
-  { id: "frame", n: 2, title: "Frame the plot", short: "Frame", icon: Frame, desc: "Draw the boundary; area and side lengths update live.", tour: "Frame the plot on the photo. Side lengths and area in sq ft, grounds and cents update as the corners move; the customer confirms." },
-  { id: "site", n: 3, title: "Read 100 m around", short: "Site", icon: MapIcon, desc: "Streets, neighbours and what the rules allow here.", tour: "Prach reads the real street from OpenStreetMap and shows, as a green box, exactly how much the rules let you build here." },
-  { id: "plan", n: 4, title: "Plan the building", short: "Plan", icon: PencilRuler, desc: "Pick a generated layout, edit walls, or upload your own.", tour: "Floor plans that fit the plot, drawn to the rules. Edit walls right here, or bring your architect's PDF, photo or CAD file." },
-  { id: "twin", n: 5, title: "3D twin", short: "3D", icon: Box, desc: "Roof-off model on its street: hover, walk in, play 4D.", tour: "The roof lifts off: every room on its real street. Hover a room, walk in, play the build month by month, export to Autodesk or Blender." },
-  { id: "rules", n: 6, title: "Rule check", short: "Rules", icon: ClipboardCheck, desc: "What you can, cannot, and should do instead.", tour: "Every rule checked and pinned on the model: you can, you cannot, and do this instead, with one-click fixes." },
-  { id: "submit", n: 7, title: "Submit for approval", short: "Approval", icon: Stamp, desc: "The right office, its form, documents, fees and tracking.", tour: "Prach picks the right office and route, fills its form, lists documents and fees, and tracks the file while the officer reviews it on their desk." },
+export const STEPS: { id: StepId; n: number; title: string; short: string; icon: Icon3DName; desc: string; tour: string }[] = [
+  { id: "pin", n: 1, title: "Pin the address", short: "Pin", icon: "pin", desc: "Find the client's plot on the satellite map.", tour: "Start from the client's address: Google search or a tap on the satellite map. No globe, straight to the plot." },
+  { id: "frame", n: 2, title: "Frame the plot", short: "Frame", icon: "frame", desc: "Draw the boundary; area and side lengths update live.", tour: "Frame the plot on the photo. Side lengths and area in sq ft, grounds and cents update as the corners move; the customer confirms." },
+  { id: "site", n: 3, title: "Read 100 m around", short: "Site", icon: "site", desc: "Streets, neighbours and what the rules allow here.", tour: "Prach reads the real street from OpenStreetMap and shows, as a green box, exactly how much the rules let you build here." },
+  { id: "plan", n: 4, title: "Plan the building", short: "Plan", icon: "plan", desc: "Pick a generated layout, edit walls, or upload your own.", tour: "Floor plans that fit the plot, drawn to the rules. Edit walls right here, or bring your architect's PDF, photo or CAD file." },
+  { id: "twin", n: 5, title: "3D twin", short: "3D", icon: "twin", desc: "Roof-off model on its street: hover, walk in, play 4D.", tour: "The roof lifts off: every room on its real street. Hover a room, walk in, play the build month by month, export to Autodesk or Blender." },
+  { id: "rules", n: 6, title: "Rule check", short: "Rules", icon: "rules", desc: "What you can, cannot, and should do instead.", tour: "Every rule checked and pinned on the model: you can, you cannot, and do this instead, with one-click fixes." },
+  { id: "submit", n: 7, title: "Submit for approval", short: "Approval", icon: "submit", desc: "The right office, its form, documents, fees and tracking.", tour: "Prach picks the right office and route, fills its form, lists documents and fees, and tracks the file while the officer reviews it on their desk." },
 ];
 
 const KEY = "prach-project-v2";
@@ -219,21 +220,18 @@ export default function Project() {
       {/* top bar */}
       <header className="flex h-14 shrink-0 items-center gap-3 px-3 sm:px-5">
         <Link href="/" className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
-          <span className="grid h-8 w-8 place-items-center rounded-xl bg-[var(--p-ink)] text-[#fbf8f2]">
-            <Building2 size={16} />
-          </span>
+          <Logo size={32} />
           <span className="hidden sm:inline">Prach</span>
         </Link>
         <nav className="no-scrollbar mx-auto flex min-w-0 items-center gap-1 overflow-x-auto rounded-full bg-[var(--p-sunk)] p-1">
           {STEPS.map((s, i) => {
             const on = s.id === step;
             const done = i < idx;
-            const Icon = s.icon;
             return (
               <button key={s.id} onClick={() => go(s.id)} disabled={!state && s.id !== "pin"} className={`relative flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium transition disabled:opacity-40 ${on ? "text-[#fbf8f2]" : done ? "text-[var(--p-ink)]" : "text-[var(--p-muted)] hover:text-[var(--p-ink)]"}`}>
                 {on && <motion.span layoutId="step-pill" className="absolute inset-0 rounded-full bg-[var(--p-ink)]" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
                 <span className="relative font-mono text-[10.5px] opacity-70">{s.n}</span>
-                <Icon size={14} className="relative" />
+                <Icon3D name={s.icon} size={22} className={`relative -my-1 transition ${on ? "drop-shadow-[0_1px_0_rgba(255,255,255,.35)]" : !done ? "opacity-80 saturate-[.85]" : ""}`} />
                 <span className="relative hidden md:inline">{s.short}</span>
               </button>
             );
@@ -242,17 +240,17 @@ export default function Project() {
         <div className="hidden items-center gap-2 lg:flex">
           {state && (
             <button onClick={() => window.dispatchEvent(new Event("prach-ask"))} className="p-btn p-btn-primary h-9 text-[12.5px]">
-              <Sparkles size={14} /> <span className="hidden xl:inline">Ask Prach</span>
+              <Icon3D name="ask" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">Ask Prach</span>
             </button>
           )}
           <button onClick={startTour} className="p-btn h-9 text-[12.5px]">
-            <Play size={14} /> <span className="hidden xl:inline">Tour</span>
+            <Icon3D name="tour" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">Tour</span>
           </button>
           <Link href="/authority" className="p-btn h-9 text-[12.5px]">
-            <Landmark size={14} /> <span className="hidden xl:inline">Officer desk</span>
+            <Icon3D name="officer" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">Officer desk</span>
           </Link>
           <Link href="/studio" className="p-btn h-9 text-[12.5px]">
-            <Layers size={14} /> <span className="hidden xl:inline">City 3D</span>
+            <Icon3D name="city" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">City 3D</span>
           </Link>
           {state && (
             <button
@@ -265,7 +263,7 @@ export default function Project() {
               className="p-btn h-9 text-[12.5px]"
               title="Start a new project"
             >
-              <RotateCcw size={14} /> <span className="hidden xl:inline">New</span>
+              <Icon3D name="new" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">New</span>
             </button>
           )}
         </div>
@@ -339,22 +337,21 @@ export default function Project() {
                 <h3 className="mt-1 text-[24px] font-semibold leading-tight tracking-tight">Plan a building, check every rule, and get it approved, in one place.</h3>
                 <ol className="mt-4 grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4">
                   {STEPS.map((x) => {
-                    const Icon = x.icon;
                     return (
                       <li key={x.id} className="rounded-xl bg-[var(--p-sunk)] px-2.5 py-2">
-                        <Icon size={14} className="text-[var(--p-accent)]" />
+                        <Icon3D name={x.icon} size={34} />
                         <span className="mt-1 block font-medium leading-tight">{x.title}</span>
                       </li>
                     );
                   })}
                   <li className="rounded-xl bg-[rgba(31,58,95,.1)] px-2.5 py-2">
-                    <Landmark size={14} className="text-[#1f3a5f]" />
+                    <Icon3D name="officer" size={34} />
                     <span className="mt-1 block font-medium leading-tight">Officer reviews live</span>
                   </li>
                 </ol>
                 <div className="mt-5 flex flex-wrap gap-2">
                   <button onClick={startTour} className="p-btn p-btn-accent">
-                    <Play size={15} /> Take the 2-minute tour
+                    <Icon3D name="tour" size={24} className="-my-1 -ml-1" /> Take the 2-minute tour
                   </button>
                   <button onClick={() => setWelcome(false)} className="p-btn">
                     Start with an address

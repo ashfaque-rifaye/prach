@@ -1,8 +1,9 @@
 "use client";
 
+import { Icon3D } from "@/components/Icon3D";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { MessageCircleQuestion, Send, Sparkles, X } from "lucide-react";
+import { Send, X } from "lucide-react";
 import { SQFT_PER_M2 } from "@/lib/site/geo";
 import type { Derived, ProjectState } from "@/lib/project/project";
 import { indoreLimits } from "@/lib/project/rules";
@@ -104,14 +105,14 @@ export function Assistant({ state, d }: { state: ProjectState; d: Derived }) {
   return (
     <>
       <button onClick={() => setOpen((o) => !o)} className="fixed bottom-5 right-5 z-50 flex h-12 items-center gap-2 rounded-full bg-[var(--p-ink)] px-4 text-[13px] font-semibold text-white shadow-xl lg:hidden" aria-label="Ask Prach">
-        {open ? <X size={17} /> : <MessageCircleQuestion size={17} />} {open ? "Close" : "Ask Prach"}
+        {open ? <X size={17} /> : <Icon3D name="ask" size={24} className="-my-1 -ml-1" />} {open ? "Close" : "Ask Prach"}
       </button>
       <AnimatePresence>
         {open && (
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }} className="p-card fixed bottom-20 right-4 z-50 flex max-h-[70vh] w-[min(380px,calc(100vw-32px))] flex-col overflow-hidden lg:bottom-auto lg:right-[450px] lg:top-16">
             <div className="border-b border-[var(--p-line)] px-4 py-3">
               <p className="flex items-center gap-2 text-[14px] font-semibold">
-                <Sparkles size={15} className="text-[var(--p-accent)]" /> Ask Prach about this project
+                <Icon3D name="ask" size={26} className="-my-1" /> Ask Prach about this project
               </p>
               <p className="text-[11px] text-[var(--p-muted)]">{ai ? "Claude answers, grounded in this project's rule checks." : "Answers from Prach's rule engine, with this project's numbers."}</p>
             </div>

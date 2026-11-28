@@ -1,9 +1,10 @@
 "use client";
 
+import { Icon3D, Logo } from "@/components/Icon3D";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { motion } from "motion/react";
-import { ArrowRight, ArrowUpRight, Building2, FileCheck2, Landmark, MapPin, PencilRuler, ScanLine, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, ArrowUpRight, MapPin, ShieldCheck, Sparkles } from "lucide-react";
 import { PLACES } from "@/lib/project/places";
 import { RULES } from "@/lib/rules/packs";
 import { CountUp } from "@/components/ui";
@@ -31,9 +32,7 @@ export default function Home() {
       <header className="fixed inset-x-0 top-3 z-50 flex justify-center px-3">
         <nav className="hero-glass flex w-full max-w-[1100px] items-center gap-1 rounded-full py-1.5 pl-4 pr-1.5">
           <Link href="/" className="mr-3 flex items-center gap-2 text-[15px] font-semibold tracking-tight">
-            <span className="grid h-7 w-7 place-items-center rounded-lg bg-[var(--p-ink)] text-[#fbf8f2]">
-              <Building2 size={14} />
-            </span>
+            <Logo size={30} />
             Prach
           </Link>
           {[
@@ -133,8 +132,8 @@ export default function Home() {
             <img src="/media/project/annanagar-top.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
             <div className="absolute inset-0 bg-gradient-to-t from-[#1b1a17] via-[#1b1a17]/70 to-[#1b1a17]/20" />
             <div className="relative">
-              <PencilRuler size={22} />
-              <h3 className="mt-24 font-serif text-[36px] leading-none">For owners & architects</h3>
+              <span className="grid h-16 w-16 place-items-center rounded-2xl bg-[#f6f1e8]/95 shadow-[0_8px_24px_-10px_rgba(0,0,0,.5)] ring-1 ring-white/40"><Icon3D name="owners" size={50} /></span>
+              <h3 className="mt-16 font-serif text-[36px] leading-none">For owners & architects</h3>
               <p className="mt-2 max-w-[40ch] text-[14px] opacity-85">Frame, plan, see it in 3D, fix every rule before filing, and track the file to the permit.</p>
               <Link href="/project" className="p-btn mt-5 h-10 bg-white/90 text-[13px]">
                 Start a project <ArrowRight size={14} />
@@ -144,7 +143,7 @@ export default function Home() {
           <motion.div {...rise} className="relative overflow-hidden rounded-[30px] bg-[#1f3a5f] p-8 text-white">
             <div className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#5b8bd6]/30 blur-3xl" />
             <div className="relative">
-              <Landmark size={22} />
+              <span className="grid h-16 w-16 place-items-center rounded-2xl bg-[#f6f1e8]/95 shadow-[0_8px_24px_-10px_rgba(0,0,0,.5)] ring-1 ring-white/40"><Icon3D name="authority" size={50} /></span>
               <div className="mt-6 space-y-2">
                 {["Auto-scrutiny · 88%", "Site inspection · 6 checks", "Approve · Query · Reject"].map((x, k) => (
                   <motion.div key={x} initial={{ opacity: 0, x: -20 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ delay: 0.2 + k * 0.12 }} className="w-fit rounded-full bg-white/12 px-3.5 py-1.5 text-[12.5px] ring-1 ring-white/20 backdrop-blur">
@@ -178,10 +177,10 @@ export default function Home() {
             <p className="mt-3 max-w-[46ch] text-[14px] leading-relaxed text-[var(--p-muted)]">Scan the permit&apos;s QR on site. Six guided photos; two AI models read them, code applies the rule table, and a person signs a memo that cites every deviation.</p>
             <div className="mt-5 flex flex-wrap gap-2">
               <Link href="/inspect?demo=1" className="p-btn p-btn-primary h-10 text-[13px]">
-                <ScanLine size={14} /> Run the demo check
+                <Icon3D name="asbuilt" size={22} className="-my-1 -ml-1" /> Run the demo check
               </Link>
               <Link href="/memos" className="p-btn h-10 text-[13px]">
-                <FileCheck2 size={14} /> Sample memos
+                <Icon3D name="submit" size={22} className="-my-1 -ml-1" /> Sample memos
               </Link>
             </div>
           </motion.div>
@@ -193,7 +192,9 @@ export default function Home() {
         <div className="mx-auto max-w-[1100px] rounded-[30px] bg-[var(--p-ink)] p-8 text-[#fbf8f2] md:p-10">
           <div className="grid gap-8 md:grid-cols-[1.4fr_1fr_1fr]">
             <div>
-              <p className="font-serif text-[34px] leading-none">Prach</p>
+              <p className="flex items-center gap-3 font-serif text-[34px] leading-none">
+                <Logo size={44} /> Prach
+              </p>
               <p className="mt-2 max-w-[40ch] text-[13px] opacity-70">From an address to a building permit, and proof it was built that way. Built for BUILD 2036.</p>
               <Link href="/project" className="p-btn p-btn-accent mt-5 h-10 text-[13px]">
                 Start a project <ArrowRight size={14} />

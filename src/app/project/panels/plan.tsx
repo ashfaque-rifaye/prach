@@ -1,8 +1,9 @@
 "use client";
 
+import { Icon3D } from "@/components/Icon3D";
 import { useRef, useState } from "react";
 import { Combine, PencilLine, Scissors, Undo2 } from "lucide-react";
-import { Download, FileImage, FileUp, Layers, Sparkles, Wand2 } from "lucide-react";
+import { Download, Layers, Sparkles } from "lucide-react";
 import { autoDoors, builtUp, floorArea, KIND_LABEL, mergeRoom, moveWall, splitRoom, wallSpan, type Floor, type Plan, type Room, type RoomKind } from "@/lib/project/plan";
 import { dxfToPlan, planToDxf } from "@/lib/project/dxf";
 import { editFloor, programToProposal, refreshPlans, type Derived, type ProjectState } from "@/lib/project/project";
@@ -240,7 +241,7 @@ export function PlanPanel({ state, d, update, say, placement }: { state: Project
         </div>
       </Section>
 
-      <Section kicker="Suggested by Prach" title="Layouts that fit the plot" right={<Wand2 size={16} className="text-[var(--p-muted)]" />}>
+      <Section kicker="Suggested by Prach" title="Layouts that fit the plot" right={<Icon3D name="plan" size={30} />}>
         <div className="space-y-2.5">
           {state.plans.map((p) => {
             const f = p.floors.find((x) => x.use === "home") ?? p.floors[0];
@@ -271,12 +272,12 @@ export function PlanPanel({ state, d, update, say, placement }: { state: Project
       <Section kicker="Already have a plan?" title="Upload the architect's drawing">
         <div className="grid grid-cols-2 gap-2">
           <button className="p-card flex flex-col items-start gap-1.5 p-3.5 text-left hover:-translate-y-0.5" onClick={() => setTrace(true)}>
-            <FileImage size={18} className="text-[var(--p-accent)]" />
+            <Icon3D name="upload" size={40} className="-my-1 -ml-1" />
             <span className="text-[13px] font-semibold">Image or PDF</span>
             <span className="text-[11.5px] leading-snug text-[var(--p-muted)]">AI reads the rooms, or trace them</span>
           </button>
           <button className="p-card flex flex-col items-start gap-1.5 p-3.5 text-left hover:-translate-y-0.5" onClick={() => dxfIn.current?.click()}>
-            <FileUp size={18} className="text-[var(--p-accent)]" />
+            <Icon3D name="cad" size={40} className="-my-1 -ml-1" />
             <span className="text-[13px] font-semibold">CAD file (.dxf)</span>
             <span className="text-[11.5px] leading-snug text-[var(--p-muted)]">Rooms read automatically</span>
           </button>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon3D } from "@/components/Icon3D";
 import type { RefObject } from "react";
 import { ArrowUpRight, CheckCheck, Lightbulb, Sparkles, Wand2 } from "lucide-react";
 import type { FeasCheck } from "@/lib/site/feasibility";
@@ -193,7 +194,7 @@ export function RulesPanel({ state, d, update, say, setView, twin }: { state: Pr
         </div>
         {fails.length > 0 && (
           <button onClick={fixAll} className="flex w-full items-center justify-center gap-2 bg-[var(--p-ink)] py-3 text-[13.5px] font-semibold text-white hover:bg-[#2c2925]">
-            <Wand2 size={15} /> Make it compliant
+            <Icon3D name="fix" size={24} className="-my-1 -ml-1" /> Make it compliant
           </button>
         )}
       </div>
