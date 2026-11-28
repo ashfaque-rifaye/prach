@@ -16,7 +16,8 @@ const Body = z.object({ corners: z.array(P).length(4), pin: P.optional() });
 
 const SIZE = 640;
 const Z = 20;
-let googleOk: boolean | null = null;
+// Google Static Maps refused (API not enabled): retry after 10 minutes, so enabling it takes effect without a restart.
+let googleOffUntil = 0;
 
 const world = (lat: number, lng: number, zoom: number) => {
   const n = 256 * 2 ** zoom;
@@ -26,16 +27,15 @@ const world = (lat: number, lng: number, zoom: number) => {
 
 async function googleImage(c: { lat: number; lng: number }, corners: z.infer<typeof P>[]) {
   const key = process.env.GOOGLE_MAPS_KEY;
-  if (!key || googleOk === false) return null;
+  if (!key || Date.now() < googleOffUntil) return null;
   const path = `color:0xff7a3cff|weight:3|fillcolor:0xff7a3c22|${[...corners, corners[0]].map((p) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`).join("|")}`;
   const u = `https://maps.googleapis.com/maps/api/staticmap?center=${c.lat},${c.lng}&zoom=${Z}&size=${SIZE}x${SIZE}&maptype=satellite&path=${encodeURIComponent(path)}&key=${key}`;
   const r = await fetch(u, { signal: AbortSignal.timeout(12_000) });
   if (r.status === 403) {
-    googleOk = false;
+    googleOffUntil = Date.now() + 10 * 60_000;
     return null;
   }
   if (!r.ok) return null;
-  googleOk = true;
   return { buf: Buffer.from(await r.arrayBuffer()), source: "Google satellite" };
 }
 
