@@ -1,147 +1,389 @@
+<div align="center">
+
+<img src="docs/img/logo.png" width="88" alt="Prach logo" />
+
 # Prach
 
-**Proof that what was built is what was sanctioned.** *Prach* = *pramāṇa* (proof) + check.
+### From an address to a building permit, and proof it was built that way.
 
-A bank valuer, building officer or buyer walks around a building with a phone. Prach checks
-what was built against the **sanctioned permit** and the **state building rules**, and returns a
-memo that cites the exact rule each deviation breaks. A person signs it before it goes anywhere.
+An architect or home owner in India types an address and gets a plan that passes the state building rules, a filed application and an officer's desk to approve it. After construction, a phone walk-around checks the building against that permit.
 
-> BUILD 2036 (TiE Global Summit × Hack2skill) · Frontier: **The Rise of New India** (civic governance)
+Built for **BUILD 2036** (TiE Global Summit × Hack2skill) · Frontier: **The Rise of New India** (civic governance) · Madhya Pradesh (Indore) first, Tamil Nadu second
 
-## Why
+![Next.js 16](https://img.shields.io/badge/Next.js-16-000?logo=nextdotjs)
+![React 19](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=white)
+![three.js](https://img.shields.io/badge/three.js-0.187-000?logo=threedotjs)
+![CesiumJS](https://img.shields.io/badge/CesiumJS-1.147-6caddf)
+![Claude](https://img.shields.io/badge/Claude-Haiku%205.5%20·%20Sonnet%205.5-d97757)
+![Gemini](https://img.shields.io/badge/Gemini-2.5%20Flash-4285f4?logo=googlegemini&logoColor=white)
+![Google Maps Platform](https://img.shields.io/badge/Google%20Maps%20Platform-34a853?logo=googlemaps&logoColor=white)
+![Vitest](https://img.shields.io/badge/tests-41%20passing-6e9f18?logo=vitest&logoColor=white)
 
-The Comptroller and Auditor General found that Madhya Pradesh's municipal corporations issued
-**33,018 building permissions in 2018–21 (13,451 in Indore)** and inspected **none of them after
-approval, except two cases in Ujjain**. When auditors physically checked 185 buildings, **95 (51%)
-deviated**: missing fire-tender space, basement changes, extra floors.
-([CAG Report No. 5 of 2025](https://cag.gov.in/webroot/uploads/download_audit_report/2025/Report-No-05-MP-Town-Planning-English_15-11-2025-signed-(1)-069985b0813fdf7.38091434.pdf))
+</div>
 
-Since July 2024 Tamil Nadu issues **instant self-certified permits** for small homes **without a
-completion certificate**. Nobody checks what gets built.
+<p align="center">
+  <a href="#demo-video"><img src="docs/img/demo-thumbnail.jpg" width="880" alt="A frame from the Prach demo film: the homepage, with the caption for the narration" /></a><br/>
+  <sub>▶ <a href="#demo-video">Watch the 2:56 demo</a> (a real capture of the app, AI-upscaled to 4K, English subtitles)</sub>
+</p>
 
-## How a check works
+Prach walks one house from a street address to a signed permit. It pins the plot on the satellite photo, has Gemini check that the frame sits on the right plot, reads 100 m of the real street from OpenStreetMap, and drafts floor plans you can change by asking in plain words. Then it shows the house in 3D on its street and checks every Madhya Pradesh or Tamil Nadu rule with the clause it comes from. It reads the ownership papers and files with the right authority. The building officer opens the same file and signs the permit. **The AI proposes; the rule engine decides; a person signs.**
+
+> **Fastest way to try it:** clone, `npm install`, `npm run dev`, open `http://localhost:3000/project?place=indore`. It runs with **zero API keys** on the three sample plots. See [Run it in 60 seconds](#run-it-in-60-seconds). A deployed copy with AI switched off is at [prach-swart.vercel.app](https://prach-swart.vercel.app).
+
+**Contents:** [Problem](#the-problem) · [What it does](#what-it-does) · [Results](#results) · [How it works](#how-it-works) · [Product reference](#product-reference) · [Safety and limits](#safety-and-limits) · [AI, cost and monitoring](#ai-cost-and-monitoring) · [Run it](#run-it-in-60-seconds) · [Configuration](#configuration) · [API](#api) · [Layout](#project-layout) · [Demo film](#how-the-demo-was-made) · [Notes](#notes)
+
+---
+
+## The problem
+
+India's audit office checked building permissions in Madhya Pradesh. Its municipal corporations issued **33,018 building permissions in 2018–21, 13,451 of them in Indore**. **None was inspected after approval, except two cases in Ujjain.** When auditors and officials jointly checked 185 buildings, **95 (51%) had deviated**: missing fire-tender access, changed basements, extra floors. ([CAG Report No. 5 of 2025](https://cag.gov.in/webroot/uploads/download_audit_report/2025/Report-No-05-MP-Town-Planning-English_15-11-2025-signed-(1)-069985b0813fdf7.38091434.pdf))
+
+The front of the process is just as hard. A family with a 1,500 sq ft plot has to learn setbacks, FAR, ground coverage and height limits, find the right office and route, and gather a deed, a khasra extract and an affidavit before an architect can file. Since July 2024 Tamil Nadu issues **instant self-certified permits** for small homes without a completion certificate. That is faster, but nobody checks what then gets built.
+
+## What it does
+
+The main journey is `/project`: seven steps, the same for Indore and Chennai. Every image below is a frame from the recorded demo session of the running app (Indore sample, 29 Nov 2026) or a screenshot of the running app.
+
+### 1. Pin the address
+
+<img src="docs/img/1-pin.jpg" width="880" alt="Step 1: address search with the Vijay Nagar, Indore sample project suggested" />
+
+Type an address (Google Places, proxied server-side), use GPS, or tap the satellite map. Typing an area that matches a sample, such as "Vijay Nagar, Indore", offers it first with a **Sample project** badge.
+
+### 2. Frame the plot, checked by AI
+
+<img src="docs/img/2-frame-check.jpg" width="880" alt="Step 2: the plot frame on the satellite photo with the AI frame check asking for a nudge" />
+
+Four draggable corners on the satellite photo. Side lengths and area update live (sq ft, sq m, grounds, cents). **Gemini 2.5 Flash** looks at the satellite photo with the frame drawn on it and says whether it sits on one real plot. If it doesn't, it says how far to move it, and one tap applies the nudge. Owner, survey or khasra number go in once and travel with the file.
+
+| You do | You see | Checked by |
+|---|---|---|
+| Drag a corner | Sides and area update | Code (geometry) |
+| "Check again" | "Needs a nudge · 90%" with the reasons | Gemini 2.5 Flash on the satellite photo |
+| "Apply the AI's nudge" | Frame moves and rotates by the suggested metres and degrees | Code |
+
+### 3. Read 100 m around
+
+<img src="docs/img/3-site.jpg" width="880" alt="Step 3: the clay 3D street around the plot with what the rules allow" />
+
+Roads (with widths), neighbouring buildings, parks and trees from OpenStreetMap become a clay 3D street. A green box shows the envelope the rules allow. With a Maps key, the panel adds air quality, weather, rooftop solar potential and the Street View frontage photo. It also names the likely approval route.
+
+### 4. Plan with the agent
+
+<img src="docs/img/4-plan-agent.jpg" width="880" alt="Step 4: Ask Prach answers a plain request and redraws the plan" />
+
+Prach draws 2–3 floor plans that fit the footprint. You can also trace your architect's drawing (image, PDF or DXF; Gemini reads the room boxes for you to correct). Ask in plain words and **Ask Prach (Claude Haiku 5.5)** answers from the project's own rule checks and returns actions the app carries out.
+
+| Say this | You see | Checks |
+|---|---|---|
+| "Parents' 2BHK on the ground floor, our son's 2BHK above, add a pooja room" | The brief changes and the plan is redrawn with a pooja room | Room sizes, light and ventilation re-run |
+| "Fix every rule" | Every safe fix is applied | Full rule check re-runs |
+| "Show me the first floor" | The 3D view changes | None |
+
+Walls can be dragged in place (neighbouring rooms follow), and rooms renamed, split or merged. Plans export to DXF.
+
+### 5. 3D twin
+
+<img src="docs/img/5-twin.jpg" width="880" alt="Step 5: the roof-off 3D twin with furnished rooms" />
+
+The house stands on its real street in three.js, roof off, floor by floor, with furniture and room sizes. You can fly in, take front, side, top or 3/4 views, see winter sun and shadows, and play a month-by-month build sequence. The model exports to glTF (.glb, metres) for Revit, Blender or SketchUp.
+
+### 6. Rule check
+
+<img src="docs/img/6-rules.jpg" width="880" alt="Step 6: rule check pinned on the 3D model with Fix all" />
+
+Each rule is pinned on the model as "You cannot", "Check first" or "You can". Each one shows its clause and source link and a "Do this instead". **Fix all** applies the smallest set of safe fixes and repeats until nothing changes.
+
+### 7. Documents, sign and file
+
+<img src="docs/img/7-doc-check.jpg" width="880" alt="Step 7: Gemini reads the sale deed, khasra extract and affidavit and cross-checks them" />
+
+Prach picks the authority and route from the address and fills the form. For Indore that is IMC through ABPAS (fast-track for small residential plots); in Tamil Nadu it is the self-certified instant permit, GCC or CMDA. **Gemini** reads the attached papers, deed and khasra first, and cross-checks owner, plot and area against the project. Fees are estimated, the owner signs, and the application lands in a tracker that shows the authority's stages.
+
+### The officer's desk
+
+<img src="docs/img/officer-desk.jpg" width="880" alt="The IMC officer's desk with auto-scrutiny at 90% and the approve button" />
+
+`/authority` is the building officer's side. Each application filed in step 7 arrives here, synced live across browser tabs. It shows the pre-check score, drawings, the 3D model with issue pins, auto-scrutiny with clause links, the documents and a site-inspection checklist. The officer can raise a query, approve and sign, or reject. The applicant's tracker updates at once. An approval issues the permit with a QR code that opens the as-built walk-around.
+
+### After construction: the as-built check
+
+<img src="docs/img/inspect.jpg" width="880" alt="The as-built check: the sanctioned permit step with the TN CDBR 2019 limits" />
+
+`/inspect` is the phone walk-around from the permit's QR code. It captures six guided photos, each sealed with SHA-256, GPS and time, plus tape measurements. **Claude Sonnet 5.5** and **Gemini 2.5 Flash** look at the photos independently. A field counts only if both agree, and the rule engine compares it with the permit. Anything uncertain goes to a person.
+
+### Also in Tamil Nadu
+
+<img src="docs/img/chennai-rules.jpg" width="880" alt="Chennai sample: rule check with 88% of checks passing" />
+
+The same engine knows TN CDBR 2019. The Velachery sample qualifies for the self-certified instant permit: pre-check 88%, 35 of 40 checks pass, 5 to confirm.
+
+### All screens
+
+<img src="docs/img/screens-grid.jpg" width="880" alt="Grid of Prach screens: home, pin, frame check, site, plan, 3D, rules, documents, officer desk, Chennai, Studio, rule tables" />
+
+<sub>Home · Pin · Frame check · Site · Plan agent · 3D twin · Rules · Document check · Officer desk · Chennai rules · Studio (photoreal 3D city) · Rule tables</sub>
+
+## Results
+
+**What happened in the recorded demo session.** Indore sample, 29 Nov 2026, dev server with AI on, captured frame by frame for the film:
+
+| Step | What happened | Value |
+|---|---|---|
+| Frame | Plot framed from the sample survey | 1,497 sq ft · 7.60 × 18.30 m |
+| Frame check | Gemini flagged the frame, the nudge was applied | "Needs a nudge · 90%" |
+| Plan | Plain request sent to Ask Prach (Haiku) | Plan redrawn with a pooja room |
+| Documents | Sale deed, khasra extract and affidavit read by Gemini | 3 of 3 match owner R. Sharma, Khasra 000/0, area within 5% of 1,497 sq ft |
+| Fees | Known fees estimated | About ₹32,893 |
+| Filing | Filed on the simulated IMC fast-track | `ABPAS/IMC/2026/928989` |
+| Officer | IMC desk auto-scrutiny, then approved and signed | 90%, 3 items to confirm |
+| Chennai | Velachery sample, TN self-certified route | 88% · 35 of 40 checks pass |
+
+Names, khasra numbers and documents are fictional specimens; the application number is generated by the app. See [Safety and limits](#safety-and-limits).
+
+**Measured quality.** From the metering log `.ai-usage/usage.jsonl`: 313 real calls between 28 and 29 Nov 2026 during development and the demo capture. Latency counts successful calls only.
+
+| Job | Model / API | Calls (ok) | p50 | p90 | Cost per call | Total |
+|---|---|---|---|---|---|---|
+| Ask Prach | Claude Haiku 5.5 | 32 (32) | 1.5 s | 2.6 s | $0.0003 | $0.0095 |
+| Frame check | Gemini 2.5 Flash (Vertex) | 55 (54) | 7.9 s | 9.5 s | $0.0026 | $0.145 |
+| Satellite photo for frame check | Maps Static | 22 (21) | 0.29 s | 0.40 s | $0.002 | $0.042 |
+| Document check | Gemini 2.5 Flash (Vertex) | 9 (9) | 2.8 s | 4.0 s | $0.0013 | $0.012 |
+| Plan drawing read | Gemini 2.5 Flash (Vertex) | 12 (12) | 3.4 s | 6.5 s | $0.0026 | $0.031 |
+| As-built photo survey | Claude Sonnet 5.5 + Gemini re-check | 1 + 1 | 4.9 s / 4.1 s | — | $0.011 | $0.011 |
+| Guide voice | Chirp 3 HD | 147 (147) | 1.2 s | 3.3 s | $0.0047 | $0.69 |
+| Site panel | Air Quality, Weather, Solar, Street View | 22 (22) | 0.3–1.6 s | 1.7 s | — | $0.075 |
+| **All jobs** | | **313 (306)** | | | | **$1.03 of the $2.00 cap** |
+
+The 7 failures were Gemini 2.5 Flash retired on AI Studio for new keys (three 404s, after which AI Studio moved to 3.1 Flash-Lite), one AI Studio overload (503), one Vertex rate limit (429), one Static Maps refusal (403) and one malformed speech request (400). Failed calls still cost nothing and are logged.
+
+**Tests:** `npm test` runs 41 unit tests in 3 files (rule tolerances, TN tables, the Indore development-plan table, planner, DXF round-trip, route and tracker, OSM site read). All pass.
+
+**Not measured yet:** accuracy of the frame check, document check and as-built survey against a labelled set. There is no eval set in the repo; the numbers above are cost and latency only.
+
+## How it works
+
+<img src="docs/img/architecture.jpg" width="880" alt="Architecture: Claude Haiku agent, Gemini 2.5 Flash vision, Google Maps Platform and Chirp 3 HD around a rule engine that decides" />
 
 ```
- Permit card ──┐
-               ▼
- 6 guided photos ──► SHA-256 + GPS + time (sealed on device)
-               │
-               ├──► Model A  claude-fable-5-2   ─┐  (independent, never sees the permit
-               └──► Model B  claude-opus-5-5    ─┤   or the other model's answer)
-                                                 ▼
-                        Agreement merge (code): a field counts only if both agree
-                                                 ▼
- Tape measurements ──► Deterministic rule engine (TS) + rule tables with clause refs
-                                                 ▼
-                   pass · deviation · needs a person   (tolerance bands, abstain rules)
-                                                 ▼
-                     Memo + evidence pack (JSON) ──► human signs
+ address ──► Google Places (server) ──► pin ──► plot frame (code)
+                                                  │
+                     satellite photo (Maps Static, or Esri) ──► Gemini 2.5 Flash: "is this one plot?" ──► nudge
+                                                  │
+ OpenStreetMap (Overpass, mirrors, cache) ──► roads · neighbours · trees ──► clay 3D street (three.js)
+ Google Air Quality · Weather · Solar · Street View ──► "living here" panel
+                                                  │
+ plain request ──► Claude Haiku 5.5 (Ask Prach) ──► actions ──► planner (code) ──► plan + 3D twin
+ architect's drawing ──► Gemini 2.5 Flash ──► room boxes ──► trace editor (person corrects)
+                                                  │
+                         rule engine (TypeScript, clause refs, tolerances)  ◄── decides
+                                                  │
+ deed · khasra · affidavit ──► Gemini 2.5 Flash ──► match / mismatch per field
+                                                  │
+                   sign ──► filing (simulated portal) ──► officer desk (/authority) ──► permit + QR
+                                                  │
+ 6 sealed photos + tape ──► Claude Sonnet 5.5 ┐
+                        └─► Gemini 2.5 Flash  ┴─► agreement merge (code) ──► rule engine ──► memo ──► person signs
 ```
 
-**The AI never decides a verdict.** Models only *propose observations* (floor count, ground-floor
-use, stilt, terrace, basement) with evidence boxes. Code compares them with the sanction and the
-rule table, with explicit measurement tolerances, and routes anything uncertain to a person:
+1. **Input.** An address, a tap or a sample project. Google Places resolves it server-side, so the key never reaches the browser.
+2. **Understand.** OpenStreetMap gives the street and neighbours. Gemini checks the plot frame on the satellite photo and reads drawings and ownership papers. Claude Haiku turns plain requests into app actions.
+3. **Decide.** A deterministic TypeScript rule engine ([`src/lib/rules/engine.ts`](src/lib/rules/engine.ts), [`src/lib/project/rules.ts`](src/lib/project/rules.ts)) compares the design with the rule tables. It uses explicit tolerances and cites a clause on every result. Models never return a verdict.
+4. **Act.** The planner redraws, Fix all applies the smallest safe changes, and the form, fees and documents are prepared for the route the address implies.
+5. **Sync.** The filed application is stored in the browser (localStorage) and synced live to the officer's desk in other tabs. The officer's decision flows back to the applicant's tracker, and the permit's QR code opens the as-built check.
 
-| Situation | Result |
-|---|---|
-| Both models agree, confident | Observation used |
-| Models disagree, or confidence < 0.7 | **Needs a person** |
-| Value within ± tolerance of a limit | **Needs a person** (re-measure) |
-| Clearly beyond limit after tolerance | **Deviation**, with clause cited |
+## Product reference
 
-Tolerances: tape ±0.10 m, height estimated from floors ±0.60 m.
+**Screens**
 
-## Rule tables
+| Route | Who | Inputs | What you get |
+|---|---|---|---|
+| `/` | Everyone | Scroll, "Start a project", "Watch the demo" | Film hero, the story, a live 3D street, the CAG data |
+| `/?demo=1` | Judges | None (Esc stops it) | A self-running, captioned tour of the whole product |
+| `/project` | Owner, architect | Address, frame, owner and survey no., brief, plain requests, documents, signature | Plan, 3D twin, rule check, filled form, filing, tracker |
+| `/project?place=indore` | Anyone | Sample: `indore`, `velachery`, `annanagar`; optional `&step=site\|plan\|3d\|rules\|approval` | That sample at that step |
+| `/authority` | Building officer | Query, approve and sign, reject | Inbox, scrutiny, documents, inspection checklist, permit |
+| `/studio` | Planner | Any address in India, design sliders | Photoreal 3D city (Google 3D Tiles in CesiumJS), feasibility, sanction, as-built overlay |
+| `/inspect` | Valuer, officer, buyer | Permit, 6 guided photos, tape measurements | Memo with deviations and clauses, signed by a person |
+| `/memos`, `/memo/[id]` | Inspector | None | Memos stored only on this device (IndexedDB) |
+| `/rules` | Anyone | None | Every rule table, its clause, source and verification status |
+
+**Sample projects** ([`src/lib/project/places.ts`](src/lib/project/places.ts))
+
+| Id | Place | Brief | Route |
+|---|---|---|---|
+| `indore` | Vijay Nagar, Indore | 1,500 sq ft row-house plot, 2BHK on each of two floors | IMC ABPAS fast-track |
+| `velachery` | Velachery, Chennai | 2,400 sq ft plot, 2BHK on each floor, one to rent | TN self-certified, instant |
+| `annanagar` | Anna Nagar, Chennai | Six 2BHK flats on stilt parking, up to the 12 m cap | CMDA special building |
+
+**Rule packs** ([`src/lib/rules/packs.ts`](src/lib/rules/packs.ts))
 
 | Pack | Status | Source |
 |---|---|---|
-| TN Combined Development & Building Rules 2019, Rule 35 | Loaded: height, floors, front/rear/side setbacks, stilt, terrace | [Indian Kanoon copy](https://indiankanoon.org/doc/185853057/) (verify against gazette) |
-| TN self-certification limits (Jul 2024) | Loaded | Secondary summary (verify) |
-| MP Bhumi Vikas Rules 2012, Rule 42 | **Partial**: checks run against the sanction only | Official PDF not yet extracted |
+| TN Combined Development & Building Rules 2019, Rule 35 (height, floors, setbacks, stilt, terrace, FSI, 35(1)(b)) | Loaded | [Indian Kanoon copy](https://indiankanoon.org/doc/185853057/); check against the gazette |
+| TN self-certification limits (July 2024) | Loaded | Secondary summary |
+| Indore development-plan limits (FAR, coverage, height, setbacks) for `/project` | Loaded "as summarised" | Secondary summaries that disagree in places; IMC must confirm |
+| MP Bhumi Vikas Rules 2012, Rule 42 tables | **Partial**: as-built checks run against the sanction only | Official PDF not yet extracted |
+| AAI height NOC, CRZ 2019 | Flags only | AAI colour-coded zoning maps (NOCAS); CRZ Notification 2019 |
 
-Every rule carries a verification badge in the app. No value is invented: unreadable tables are
-left out and the pack is marked partial.
+## Safety and limits
 
-## Run it
+- **The AI never decides.** Models only propose observations or edits. The rule engine decides with explicit tolerances (tape ±0.10 m, height from floors ±0.60 m). Disagreement or confidence below 0.7 goes to **a person**.
+- **Filing is a rehearsal.** Government portals (ABPAS, TN Single Window) do not accept filings from other apps. The tracker, query, fee demand, application number and officer desk are simulated. Each route links to the real portal.
+- **Fictional data.** Sample owners (R. Sharma), khasra and survey numbers, plots and documents are fictional. The specimen papers in [`public/docs/samples/`](public/docs/samples) are watermarked "Specimen · Not a legal document". Real uploads stay on the user's device; only these specimens are sent to Gemini.
+- **AI-generated media, labelled in the app.** The homepage film hero, room photos, photoreal "3D render → photo" views, the as-built morph, the icon set and the logo were made with Google Flow (Nano Banana 2.1 images, Veo 3.1 video). None is used as evidence.
+- **Mapped vs estimated.** Footprints and roads come from OpenStreetMap. Neighbour heights marked "estimate" are guesses from footprint size. Plot frames are not a survey.
+- **Rule text** comes from secondary copies. Check it against the gazette before any enforcement use.
+- **Not advice and not an order.** Prach is a pre-check and triage tool, not legal advice, a sanction or an enforcement order.
+- **Abuse limits.** `/api/analyze` is capped at 6 requests per IP per 10 minutes and 80 per server per day. `/api/osm` is rate-limited per IP. Dev-only routes return 404 in production.
+
+## AI, cost and monitoring
+
+| Job | Model | Fallback | Off (no keys) |
+|---|---|---|---|
+| Ask Prach (agent, actions) | Claude Haiku 5.5 | — | Answers from the rule engine |
+| Frame check | Gemini 2.5 Flash on Vertex AI | Gemini 3.1 Flash-Lite on AI Studio | Panel says AI is off |
+| Plan drawing read | Gemini 2.5 Flash on Vertex AI | Gemini 3.1 Flash-Lite on AI Studio | Trace by hand |
+| Document check | Gemini 2.5 Flash on Vertex AI | Gemini 3.1 Flash-Lite on AI Studio | Skipped; the officer checks the originals |
+| As-built survey | Claude Sonnet 5.5 proposes, Gemini 2.5 Flash verifies | Claude Haiku 5.5 re-checks | Vision checks go to a person; tape checks still run |
+| Guide voice in and out | Chirp 3 HD (TTS) and Chirp 3 (STT), en-IN, Tamil, Hindi | — | Captions only |
+
+- **One switch.** No model is called unless `PRACH_AI=on` ([`src/lib/ai/meter.ts`](src/lib/ai/meter.ts)).
+- **Allow-list.** Only the models above may be called; anything else throws before the request.
+- **Hard budget.** Every call is priced at list price and appended to `.ai-usage/usage.jsonl` (git-ignored). Calls stop once spend reaches `PRACH_AI_BUDGET_USD` (default $2.00). Paid Google Maps calls count against the same budget.
+- **Bounded output.** Gemini runs with thinking off or low and a token cap. Spoken lines are cached on disk, so a repeat costs nothing.
+
+Inspect usage while the dev server runs:
 
 ```bash
-npm install
-cp .env.example .env.local   # add ANTHROPIC_API_KEY for live vision
-npm run dev                  # http://localhost:3000
-npm test                     # rule-engine tests
+curl http://localhost:3000/api/ai/usage          # spend, budget, calls and tokens per model, last 10 calls
+curl "http://localhost:3000/api/ai/ping?via=vertex"   # one tiny metered call (dev only): vertex | studio | claude
+tail -n 5 .ai-usage/usage.jsonl                  # raw rows: provider, endpoint, model, feature, tokens, $, ms, status
 ```
 
-Without an API key the app runs in **demo mode**: the demo walk-around uses drawn (synthetic)
-facades and model answers recorded in the live JSON shape, clearly labelled. Live inspections
-without a key still run; vision checks go to a person and tape checks are evaluated.
+Each call is also logged to the server console as `[ai] provider model feature ok in=… out=… $… ms endpoint`.
 
-## From address to permit (`/project`)
+## Run it in 60 seconds
 
-The main journey, for a client who wants something built:
+**Prerequisites:** Node.js 20.9 or newer (built with Node 22) and npm. Keys are optional.
 
-1. **Pin the address**: Google Places search, GPS, or a tap on Google satellite. The map opens on the plot, not the globe.
-2. **Frame the plot**: four draggable corners on the satellite photo; side lengths and area (sq ft, sq m, grounds, cents) update live. Survey / patta numbers, then the customer confirms.
-3. **Read 100 m around**: OpenStreetMap streets (with widths), buildings, parks and trees as a clay 3D model with map layers (model, heights, figure-ground). A green box shows what the rules allow; the likely approval route is named.
-4. **Plan**: 2–3 generated floor plans that fit the footprint (banded, courtyard, open, or compact for short plots; flats two to a floor around a lift core), or the architect's own plan: trace an image or PDF over a calibrated scale, or import a DXF (rooms as closed polylines). Plans export back to DXF.
-5. **3D twin**: the roof-off building on its plot, floor by floor, with furniture; hover a room for size and rule status, click to walk in; lower the walls; winter sun and shadows; a 4D build sequence; "3D render → photo" comparison.
-6. **Rule check**: TN CDBR 2019 or MP Bhumi Vikas Rules 2012 site rules plus room sizes, light and ventilation, pinned on the model as "You cannot / Check first / You can", with "Do this instead" and one-click fixes.
-7. **Submit**: authority and route from the address (TN self-certified instant permit, GCC regular, CMDA special building, Indore IMC via ABPAS fast-track or standard), the authority's form auto-filled, documents, fees, e-sign, then a simulated tracker (queries, fee demand) to a permit whose QR opens the as-built walk-around.
+```bash
+git clone https://github.com/ashfaque-rifaye/prach.git
+cd prach
+npm install
+npm run dev
+```
 
-Also in the flow:
+Open:
 
-- **Edit the plan in place**: drag any interior wall (neighbouring rooms follow), rename, retype, split or merge rooms, undo; rule checks update while you drag.
-- **Open in other 3D tools**: the 3D twin exports glTF (.glb, metres) for Autodesk Viewer / Revit / 3ds Max, Blender, SketchUp and Windows 3D Viewer; plans export as DXF.
-- **3D render to photo**: AI photoreal views made in Google Flow from the project's own 3D frames, plus a fly-in film; room types have AI photos (all labelled as illustrations).
-- **Guided tour and Ask Prach**: a 2-minute auto tour, and an assistant that answers from the project's rule checks. Setting `ANTHROPIC_API_KEY` and `PRACH_ASSIST_AI=on` lets Claude answer open questions with the same facts as context.
+- `http://localhost:3000`: the homepage. Add `?demo=1` for the self-running tour.
+- `http://localhost:3000/project?place=indore`: the Indore project, step by step.
+- `http://localhost:3000/authority`: the officer's desk. Click **Sample files**, or file from the project in another tab.
 
-## Building Permission Desk (`/authority`)
+You should see the sample plot, its clay 3D street (from bundled OpenStreetMap data in [`public/osm/`](public/osm)), plans, the 3D twin, the rule check and the filing flow. With no keys, the satellite map, address search and Studio's photoreal city ask for a Google Maps key, and AI panels say AI is off.
 
-The officer's side. Every application filed in step 7 lands in the desk's inbox (shared live across browser tabs): overview with the pre-check score, generated drawings, the 3D model with issue pins, automated scrutiny with clause links, document verification, a site-inspection checklist with measured road width, and a timeline. The officer raises a query, approves and signs, or rejects; the applicant's tracker updates instantly, and an approval issues the permit with its QR hand-off to the as-built walk-around. "Sample files" loads the three prototype applications.
+**Turn on AI and Maps** (optional):
 
-Sample projects: `/project?place=velachery`, `annanagar` or `indore`, optionally `&step=site|plan|3d|rules|approval`.
+```bash
+cp .env.example .env.local      # then fill in what you have; see Configuration
+gcloud auth application-default login   # only for Vertex AI Gemini and Chirp voice
+npm run dev
+```
 
-Filing is a rehearsal: government portals do not accept filings from other apps, so each route links to the real portal. Indore rule values come from secondary summaries that disagree in places and are labelled "as summarised". Room photos and photoreal views are AI illustrations (Google Flow), marked as such.
+**Tests and checks:**
 
-## Prach Studio (`/studio`)
+```bash
+npm test          # 41 unit tests (Vitest)
+npx tsc --noEmit  # typecheck
+npm run lint
+```
 
-One full-screen canvas for the whole life of a building permit:
+**On a phone:** run `npm run dev -- -H 0.0.0.0`, then open `http://<your-computer's-LAN-IP>:3000/inspect?demo=1` on a phone on the same network. Camera and GPS need HTTPS outside localhost, so use the deployed copy for a live walk-around.
 
-1. **Locate**: search any address in India (Google Places, proxied server-side), use GPS, tap a plot, or pick a hero plot. The camera flies in from orbit over Google Photorealistic 3D Tiles, rendered with CesiumJS.
-2. **Site scan**: street level comes from Google's terrain. Footprints and streets come from OpenStreetMap (Overpass, with mirror fallback and a cache; hero plots are cached in `public/osm/`). Prach finds the footprint you tapped, the street it fronts, the road width (OSM width, then lanes, then a class default) and neighbour heights (OSM height, then levels, then an estimate, always labelled). It then raises the neighbourhood in 3D.
-3. **Design**: floors, stilt, use, units, rooftop and setbacks. The building, the legal envelope and the setback strips update live, and broken rules turn rose. "Make it compliant" applies the smallest set of fixes.
-4. **Feasibility**: a deterministic TN CDBR 2019 check (height, floors, front/rear/side setbacks, FSI 2.0, the 35(1)(b) band and its 9 m road, the self-certified route), plus airport (AAI height NOC zone) and CRZ flags. Every row cites its clause.
-5. **Sanction**: the permit is issued with a SHA-256 fingerprint and a QR code that opens the phone walk-around with that permit loaded.
-6. **As-built**: the walk-around result is drawn over a cyan ghost of the sanctioned building, with deviation tags and four matched AI views to compare.
+**Package for production:**
 
-Extras: a sun and shadow study (21 Dec, any hour), orbit, aerial, front, side, rear, plan and street views, and "site cleared" (the existing ground is clipped out of the plot).
+```bash
+npm run build     # copies the Cesium runtime, then builds
+npm start         # serves on http://localhost:3000
+```
 
-**What is real and what is not.** Google's photoreal tiles have no building heights in India; they are imagery on terrain. So footprints and roads are mapped facts, and heights marked "estimate" are guesses from footprint size. Plot boundaries are inferred from the footprint, not from a survey. All permits, owners and as-built results in the studio are samples.
+It deploys to Vercel as a standard Next.js app; set the same variables in the project settings. Vertex AI and Chirp get their token from the local gcloud CLI, so on a host without it, use `GEMINI_API_KEY` (AI Studio) for Gemini; voice stays off. The metering log is written only where the filesystem is writable; on Vercel it is kept in memory per instance.
 
-Environment: `NEXT_PUBLIC_GOOGLE_MAPS_KEY` (Map Tiles API, used in the browser: restrict it by HTTP referrer) and `GOOGLE_MAPS_KEY` (Places API (New), server-side).
+## Configuration
 
-## Real-time twin and illustrations
+All variables are optional. Copy [`.env.example`](.env.example) to `.env.local`.
 
-- **Street twin (home):** 16 synthetic plots in three.js. Cyan glass is what was sanctioned,
-  rose is what was built outside it. Hover any house for its permit card; X-ray and roof-off
-  plan views; click the demo plot to inspect it.
-- **Building twin (memo):** the inspected house with setback breaches and extra floors as rose
-  volumes. Clicking a part opens its rule card, and opening a card flies the camera to it.
-- **AI illustrations** (labelled in the app, never used as evidence), made with Google Flow
-  (Nano Banana 2.1 images, Veo 3.1 Quality video): a drone fly-in that hands over to the live
-  twin, and a permitted-vs-built slider plus a transformation clip in the demo memo. Files live
-  in `public/media/`; each one is optional and the app falls back to the live twin.
+| Variable | Lights up | Notes |
+|---|---|---|
+| `PRACH_AI` | Every AI feature | Must be `on`; anything else keeps AI off |
+| `PRACH_AI_BUDGET_USD` | Spend cap | Default `2`; counts AI and paid Maps calls |
+| `ANTHROPIC_API_KEY` | Ask Prach (Haiku), as-built survey (Sonnet) | |
+| `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` | Gemini on Vertex AI (primary), Chirp voice | Uses gcloud Application Default Credentials; location defaults to `global` |
+| `GEMINI_API_KEY` | Gemini on AI Studio (fallback) | Runs Gemini 3.1 Flash-Lite |
+| `CHIRP_VOICE` | Guide voice name | Default `Aoede` |
+| `NEXT_PUBLIC_GOOGLE_MAPS_KEY` | Satellite map, Photorealistic 3D Tiles in Studio | Sent to the browser: restrict by HTTP referrer |
+| `GOOGLE_MAPS_KEY` | Address search (Places New), Static Maps for the frame check, Street View, Air Quality, Weather, Solar | Server-side only. Without Static Maps the frame check uses Esri World Imagery |
 
-## Stack
+## API
 
-CesiumJS 1.147 (Google Photorealistic 3D Tiles), OpenStreetMap via Overpass, Google Places API (New).
+All routes are under `src/app/api/`. None returns secrets.
 
-Next.js 16 (App Router, PWA manifest) · React 19 · Tailwind 4 · Motion · three.js · Anthropic
-TypeScript SDK (structured outputs via Zod; Claude Fable 5.2 proposes, Claude Opus 5.5 verifies,
-Sonnet 5.5 as fallback) · IndexedDB (memos stay on the device) · Vitest.
+| Method | Path | What |
+|---|---|---|
+| GET | `/api/places?q=…` · `?id=…` | Address autocomplete (India) and place location, Places API (New) |
+| GET | `/api/osm?lat=…&lng=…` | Buildings, streets, parks and trees around a point (Overpass mirrors, cache, bundled samples) |
+| GET | `/api/site/env?lat=…&lng=…` | Air quality, weather, rooftop solar, Street View availability |
+| GET | `/api/site/streetview?lat&lng&plat&plng` | Street View photo of the plot's frontage |
+| POST | `/api/ai/frame-check` | Gemini checks the plot frame on the satellite photo |
+| GET · POST | `/api/ai/plan` | Readiness · Gemini reads a plan drawing into room boxes |
+| POST | `/api/ai/doc-check` | Gemini cross-checks ownership papers against the project |
+| GET · POST | `/api/assist` | Readiness · Ask Prach (Claude Haiku) answers and returns actions |
+| GET · POST | `/api/analyze` | Readiness · two-model as-built photo survey |
+| GET · POST | `/api/voice` (`?op=tts` · `?op=stt`) | Readiness · Chirp 3 HD speech and Chirp 3 transcription |
+| GET | `/api/ai/usage` | Spend, budget, calls and tokens per model |
+| GET | `/api/ai/ping?via=vertex\|studio\|claude` | Dev only: one tiny metered call per endpoint |
+| GET · POST | `/api/dev/plate`, POST `/api/dev/save` | Dev only: save exported 3D frames and generated media |
 
-## Honest limits
+## Project layout
 
-- Phone photos cannot measure distances reliably, so setbacks are taped and typed.
-- Rule text comes from secondary copies; check against the gazette before enforcement use.
-- This is triage evidence for a valuer, officer or buyer, **not an enforcement order**.
-- The live two-model path has not yet been benchmarked on real buildings.
+| Path | What |
+|---|---|
+| [`src/app/home/`](src/app/home) | Homepage: film hero, story reel, data story, live 3D street |
+| [`src/app/project/`](src/app/project) | The seven-step project flow, panels per step, map, 3D twin, trace editor, Ask Prach, guide |
+| [`src/app/authority/`](src/app/authority) | Building officer's desk |
+| [`src/app/studio/`](src/app/studio) | Photoreal 3D city studio (CesiumJS) |
+| [`src/app/inspect/`](src/app/inspect), [`src/app/memo/`](src/app/memo) | As-built phone walk-around and memos |
+| [`src/app/api/`](src/app/api) | Server routes (see [API](#api)) |
+| [`src/lib/rules/`](src/lib/rules) | Rule engine, rule packs with clause references, tests |
+| [`src/lib/project/`](src/lib/project) | Plot frame, planner, Indore and TN rules, approval routes, filings, DXF, sun, samples, tests |
+| [`src/lib/site/`](src/lib/site) | OSM read, geo helpers, feasibility, tests |
+| [`src/lib/ai/`](src/lib/ai) | Claude, Gemini and Chirp clients, all through the meter |
+| [`src/lib/vision/`](src/lib/vision) | Two-model as-built photo survey |
+| [`src/lib/twin/`](src/lib/twin) | three.js street and building twin |
+| [`src/components/`](src/components) | Shared UI: twins, demo director, compare slider, tab bar |
+| [`public/osm/`](public/osm) | Bundled OpenStreetMap data for the sample plots (ODbL) |
+| [`public/docs/samples/`](public/docs/samples) | Watermarked specimen documents for the document check |
+| [`public/media/`](public/media) | AI illustrations and films; each is optional ([list](src/lib/media.ts)) |
+| [`docs/img/`](docs/img) | README images (real captures) |
+| [`scripts/copy-cesium.mjs`](scripts/copy-cesium.mjs) | Copies the Cesium runtime and pdf.js worker into `public/` before dev and build |
+
+## How the demo was made
+
+<a id="demo-video"></a>**Demo video.** The 2:56 film (4K, English subtitles) and a 68-second cut are kept out of this repository on purpose: generated media does not go into git. Ask the team for the link.
+
+The film is a real capture of the app, not a screen recording:
+
+1. **Capture without stutter.** A Playwright script drives the dev server (AI on) through the whole Indore flow in one take: typing, clicks, frame check, plan request, 3D, rules, documents, filing and the officer's approval. An init script replaces the page clock (timers, `requestAnimationFrame`, `performance.now`, CSS and Web animations) with virtual time. Each frame is stepped 1/30 s and grabbed with Chrome DevTools `Page.captureScreenshot` at 2560×1440, so every frame is complete however slow the page is.
+2. **Narration.** Lines are spoken by the app's own `/api/voice` (Chirp 3 HD, en-IN), a synthetic voice, and metered like any other call.
+3. **Edit.** Remotion 4 assembles the take with camera zooms on each click and AI result, burned-in captions with step labels, and an `.srt` track. Cuts land on the beat of the score, which ducks under the voice.
+4. **Added material.** Title, data and architecture scenes are code-drawn canvas animations. Two short b-roll clips (the family, the approved home) were generated with Google Flow (Veo 3.1). The music was generated with Flow Music. All of it is AI-generated, and none is shown as the product.
+5. **Upscale.** Real-ESRGAN (`realesr-animevideov3`, ×2) runs locally on the GPU, then the result is encoded to 4K H.264.
+
+## Notes
+
+- **When.** Built 27–29 Nov 2026 for BUILD 2036. The repository starts from Create Next App (commit `89ec1bb`); everything after it was written for this hackathon.
+- **Credits and data.** Map data © OpenStreetMap contributors (ODbL). Satellite imagery and Photorealistic 3D Tiles © Google; frame-check fallback imagery © Esri World Imagery. Audit figures from the Comptroller and Auditor General of India. CesiumJS, three.js, pdf.js and dxf-parser under their own licences.
+- **Not done yet.** MP Bhumi Vikas Rules Rule 42 tables are not extracted. There is no accuracy benchmark for the AI checks on real plots or buildings. The two-model as-built survey has not been benchmarked on real buildings. Filing to real portals is not possible.
+- **Feature requests.** Open an issue with the city, the rule or the screen.
+- **License.** None chosen yet: all rights reserved until the team picks one.
