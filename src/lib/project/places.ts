@@ -21,6 +21,10 @@ export interface Place {
   form: BuildingForm;
   /** Plot as surveyed (overrides the footprint guess). */
   plot: { widthM: number; depthM: number };
+  /** Bearing of the plot's depth axis (rear to road), traced from the satellite photo. */
+  bearing?: number;
+  /** "pattern": OSM footprints are too coarse here, so the 3D street follows the plot pattern. */
+  street?: "osm" | "pattern";
   owner: string;
   surveyNo: string;
   pattaNo: string;
@@ -73,7 +77,10 @@ export const PLACES: Place[] = [
     area: "Vijay Nagar, Indore",
     address: "Sample plot, Scheme 54 residential lane, Vijay Nagar, Indore 452010",
     region: "indore",
-    at: { lat: 22.752396, lng: 75.894775 },
+    // Centre of a 7.6 x 18.3 m row plot traced on Google's satellite photo (party walls at 18°).
+    at: { lat: 22.7524324, lng: 75.8948168 },
+    bearing: 18,
+    street: "pattern",
     osm: "/osm/indore.json",
     brief: "A 1,500 sq ft row-house plot. Parents on the ground floor, the son's family above: a 2BHK on each.",
     program: { bhk: 2, storeys: 2, stilt: false, unitsPerFloor: 1, stairHead: true },

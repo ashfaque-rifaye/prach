@@ -14,6 +14,7 @@ export const PRICES: Record<string, [number, number]> = {
   "claude-haiku-5-5": [0.1, 0.5],
   "claude-sonnet-5-5": [2, 10],
   "gemini-2.5-flash": [0.3, 2.5],
+  "gemini-2.5-flash-lite": [0.1, 0.4],
   "gemini-3.1-flash-lite": [0.25, 1.5],
   // Speech, priced per million units: Chirp 3 HD voice per character ($30 / 1M chars),
   // Chirp 3 speech-to-text per second (~$0.016 / minute = $266.67 / 1M seconds).

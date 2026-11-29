@@ -64,7 +64,8 @@ export function initialProject(opts: {
   const depthM = place?.plot.depthM ?? site.plot.depthM;
   // Centre the frame on the pin (what the user saw on the photo), aligned to the road;
   // OSM footprints in Indian cities are often a few metres off the imagery.
-  const corners = frameFromRect(opts.pin, site.plot.bearing, widthM, depthM);
+  // Samples carry the bearing traced from the photo, so the frame lands on the plot.
+  const corners = frameFromRect(opts.pin, place?.bearing ?? site.plot.bearing, widthM, depthM);
   const program: Program = place?.program ?? { bhk: 2, storeys: 2, stilt: false, unitsPerFloor: 1, stairHead: true };
   const roadW = site.road?.widthM ?? 7.2;
   const base: Proposal = {

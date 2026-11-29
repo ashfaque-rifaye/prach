@@ -5,6 +5,7 @@ import { LoaderCircle, MoveRight } from "lucide-react";
 import type { PlotFrame } from "@/lib/project/frame";
 import type { LatLng } from "@/lib/site/geo";
 import { AiMark } from "@/components/AiMark";
+import { track } from "@/lib/analytics/track";
 
 /**
  * The AI looks at the satellite photo with your frame drawn on it, says whether
@@ -46,8 +47,10 @@ export function FrameCheck({ corners, pin, onApply }: { corners: PlotFrame["corn
       if (!r.ok) throw new Error(j.error ?? "Frame check failed");
       setRes(j);
       memo.set(keyOf(corners), j);
+      track("frame_check", { aligned: !!j.aligned, confidence: Math.round(Number(j.confidence ?? 0) * 100) });
       const move = Math.hypot(j.move_north_m, j.move_east_m);
-      const text = j.aligned ? `The frame sits on one plot. Inside: ${j.inside}` : `Check the frame: ${j.issues[0] ?? j.summary}${move > 0.3 ? ` I can nudge it about ${move.toFixed(1)} m for you.` : ""}`;
+      const fine = !j.aligned && move < 1 && Math.abs(j.rotate_deg) <= 3;
+      const text = j.aligned ? `The frame sits on one plot. Inside: ${j.inside}` : fine ? `The frame fits the plot; the AI suggests an optional ${move.toFixed(1)} m fine-tune.` : `Check the frame: ${j.issues[0] ?? j.summary}${move > 0.3 ? ` I can nudge it about ${move.toFixed(1)} m for you.` : ""}`;
       window.dispatchEvent(new CustomEvent("prach-hint", { detail: { text, speak: true } }));
     } catch (e) {
       setErr((e as Error).message);
@@ -73,6 +76,7 @@ export function FrameCheck({ corners, pin, onApply }: { corners: PlotFrame["corn
 
   if (ai === false) return null;
   const move = res ? Math.hypot(res.move_north_m, res.move_east_m) : 0;
+  const fine = !!res && !res.aligned && move < 1 && Math.abs(res.rotate_deg) <= 3;
   const dir = res ? `${Math.abs(res.move_north_m) >= 0.1 ? `${Math.abs(res.move_north_m).toFixed(1)} m ${res.move_north_m > 0 ? "north" : "south"}` : ""}${Math.abs(res.move_north_m) >= 0.1 && Math.abs(res.move_east_m) >= 0.1 ? ", " : ""}${Math.abs(res.move_east_m) >= 0.1 ? `${Math.abs(res.move_east_m).toFixed(1)} m ${res.move_east_m > 0 ? "east" : "west"}` : ""}${Math.abs(res.rotate_deg) >= 0.5 ? `, rotate ${res.rotate_deg.toFixed(0)}°` : ""}` : "";
   return (
     <div data-coach="framecheck" className="overflow-hidden rounded-[20px] border border-[rgba(224,115,74,.35)] bg-gradient-to-br from-[#fff6ea] to-[#fbe9d6]">
@@ -94,8 +98,8 @@ export function FrameCheck({ corners, pin, onApply }: { corners: PlotFrame["corn
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={res.image} alt="What the AI saw: the satellite photo with your frame" className="h-28 w-28 rounded-xl object-cover ring-1 ring-black/10" />
           <div className="min-w-0 text-[12px] leading-snug">
-            <span className={`inline-flex rounded-full px-2 py-0.5 text-[10.5px] font-bold ${res.aligned ? "bg-[rgba(47,158,111,.15)] text-[var(--p-pass)]" : "bg-[rgba(201,138,23,.16)] text-[#8a5d0c]"}`}>
-              {res.aligned ? "Sits on one plot" : "Needs a nudge"} · {Math.round(res.confidence * 100)}%
+            <span className={`inline-flex rounded-full px-2 py-0.5 text-[10.5px] font-bold ${res.aligned || fine ? "bg-[rgba(47,158,111,.15)] text-[var(--p-pass)]" : "bg-[rgba(201,138,23,.16)] text-[#8a5d0c]"}`}>
+              {res.aligned ? "Sits on one plot" : fine ? "Fits the plot" : "Needs a nudge"} · {Math.round(res.confidence * 100)}%
             </span>
             <p className="mt-1.5 text-[#3d2e21]">{res.summary}</p>
             {res.issues.length > 0 && (
@@ -108,7 +112,7 @@ export function FrameCheck({ corners, pin, onApply }: { corners: PlotFrame["corn
           </div>
           {!res.aligned && move > 0.3 && (
             <button onClick={() => onApply(nudge(corners, res.move_north_m, res.move_east_m, res.rotate_deg))} className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-[var(--p-ink)] py-2.5 text-[12.5px] font-semibold text-white">
-              <MoveRight size={14} /> Apply the AI&apos;s nudge ({dir})
+              <MoveRight size={14} /> {fine ? "Optional fine-tune" : "Apply the AI’s nudge"} ({dir})
             </button>
           )}
           <p className="col-span-2 text-[10.5px] text-[var(--p-faint)]">

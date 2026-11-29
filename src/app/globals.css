@@ -640,7 +640,7 @@ select.field {
 .proj .hero-frame { box-shadow: 0 40px 90px -40px rgba(70, 40, 15, 0.55), 0 0 0 1px rgba(120, 80, 40, 0.08); background: #c8a079; }
 .proj .kenburns { animation: kb 22s ease-in-out infinite alternate; }
 /* warm grade for the live 3D street so it sits in the same light */
-.proj .golden-grade canvas { filter: sepia(0.26) saturate(1.3) hue-rotate(-8deg) contrast(1.1) brightness(0.97); }
+.golden-grade canvas { filter: sepia(0.08) saturate(1.06) hue-rotate(-4deg) contrast(1.12) brightness(0.9); }
 @media (prefers-reduced-motion: reduce) { .proj .kenburns { animation: none; } }
 
 /* AI mark: wherever a model does the work */

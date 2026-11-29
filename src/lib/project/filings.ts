@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { ProjectState } from "./project";
+import { track } from "@/lib/analytics/track";
 
 /**
  * Filed applications, shared between the applicant's screen and the
@@ -84,7 +85,10 @@ export function useFiling(id: string | null | undefined): Filing | null {
 }
 
 export function saveFiling(f: Filing) {
+  const isNew = !read().some((x) => x.id === f.id);
   write([f, ...read().filter((x) => x.id !== f.id)]);
+  // The application number starts with the portal and authority, e.g. ABPAS/IMC.
+  if (isNew) track("filed", { authority: f.id.split("/").slice(0, 2).join("/"), place: f.state.placeId ?? "own", sample: !!f.sample });
 }
 
 export function updateFiling(id: string, fn: (f: Filing) => Filing) {
@@ -97,6 +101,7 @@ export function removeFiling(id: string) {
 
 export function decide(id: string, d: Omit<Decision, "at">, status?: FilingStatus) {
   updateFiling(id, (f) => ({ ...f, status: status ?? f.status, decisions: [...f.decisions, { ...d, at: Date.now() }] }));
+  if (status === "approved" || status === "rejected" || status === "query") track("decision", { status });
 }
 
 /** The officer's open query, if the applicant has not answered it yet. */

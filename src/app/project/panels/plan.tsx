@@ -2,8 +2,8 @@
 
 import { AiMark } from "@/components/AiMark";
 import { Icon3D } from "@/components/Icon3D";
-import { useRef, useState } from "react";
-import { Combine, PencilLine, Scissors, Undo2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Combine, PencilLine, Scissors, Undo2, X } from "lucide-react";
 import { Download, Layers, Sparkles } from "lucide-react";
 import { autoDoors, builtUp, floorArea, KIND_LABEL, mergeRoom, moveWall, splitRoom, wallSpan, type Floor, type Plan, type Room, type RoomKind } from "@/lib/project/plan";
 import { dxfToPlan, planToDxf } from "@/lib/project/dxf";
@@ -27,6 +27,23 @@ export function PlanBoard({ state, d, origin, picked, setPicked, update }: { sta
   const floor = draft && floor0 && draft.level === floor0.level ? draft : floor0;
   const bad = new Set(d.rooms.filter((r) => r.status === "fail" && r.roomId).map((r) => r.roomId!));
   const sel = picked && floor ? (floor.rooms.find((r) => r.id === picked.room.id) ?? null) : null;
+
+  // Before / after: when the brief or the chosen layout changes (e.g. Ask Prach redraws it),
+  // keep the previous plan on screen next to the new one for a while.
+  const sig = `${state.planId}|${JSON.stringify(state.program)}`;
+  const [seen, setSeen] = useState<{ sig: string; plan: Plan }>({ sig, plan });
+  const [before, setBefore] = useState<Plan | null>(null);
+  if (seen.sig !== sig) {
+    setBefore(seen.plan);
+    setSeen({ sig, plan });
+  }
+  useEffect(() => {
+    if (!before) return;
+    const t = window.setTimeout(() => setBefore(null), 15000);
+    return () => window.clearTimeout(t);
+  }, [before]);
+  const beforeFloor = before ? (before.floors.find((x) => x.level === floor?.level && x.use !== "terrace") ?? before.floors.find((x) => x.use === "home") ?? before.floors[0]) : null;
+  const roomsOf = (p: Plan) => p.floors.filter((x) => x.use === "home").reduce((n, x) => n + x.rooms.length, 0);
 
   const toPlan = (e: React.PointerEvent<SVGElement>) => {
     const s = (e.currentTarget as SVGGraphicsElement).ownerSVGElement!;
@@ -167,6 +184,25 @@ export function PlanBoard({ state, d, origin, picked, setPicked, update }: { sta
         </div>
       )}
       <div className="relative min-h-0 flex-1 px-4 pb-4">
+        {before && beforeFloor && floor && (
+          <div className="p-card absolute bottom-6 right-6 z-10 w-[30%] min-w-[170px] max-w-[240px] p-2.5">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--p-muted)]">Before</span>
+              <button onClick={() => setBefore(null)} aria-label="Hide the previous plan">
+                <X size={13} className="text-[var(--p-faint)]" />
+              </button>
+            </div>
+            <div className="rounded-lg bg-[#f6f1e8] p-1 opacity-80 grayscale-[35%]">
+              <FloorSvg plan={before} floor={beforeFloor} compact className="h-32 w-full" />
+            </div>
+            <p className="mt-1.5 flex items-center gap-1 text-[11px] text-[var(--p-muted)]">
+              {before.name} · {roomsOf(before)} rooms <ArrowRight size={11} /> <b className="text-[var(--p-ink)]">{plan.name} · {roomsOf(plan)} rooms</b>
+            </p>
+          </div>
+        )}
+        {before && (
+          <span className="absolute left-6 top-1 z-10 rounded-full bg-[var(--p-accent)] px-2.5 py-0.5 text-[11px] font-bold text-white shadow">Redrawn</span>
+        )}
         {floor ? (
           <FloorSvg plan={plan} floor={floor} selected={sel?.id ?? null} bad={bad} onRoom={(r) => setPicked({ room: r, floor })} className="h-full w-full touch-none" overlay={handles} />
         ) : (

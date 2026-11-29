@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { analyzeFacades } from "@/lib/vision/analyze";
 import { claudeReady } from "@/lib/ai/claude";
+import { studioReady, vertexReady } from "@/lib/ai/gemini";
+
+const live = () => claudeReady() || vertexReady() || studioReady();
 
 export const maxDuration = 120;
 
@@ -39,11 +42,11 @@ function limited(ip: string): string | null {
 }
 
 export async function GET() {
-  return Response.json({ live: claudeReady() });
+  return Response.json({ live: live() });
 }
 
 export async function POST(request: Request) {
-  if (!claudeReady()) {
+  if (!live()) {
     return Response.json({ error: "Live models are not configured" }, { status: 503 });
   }
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";

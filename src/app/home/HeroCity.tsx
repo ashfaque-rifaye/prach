@@ -119,7 +119,7 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
         )}
         {/* warm light + a soft left scrim so the title reads without a box */}
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_90%_at_88%_8%,rgba(255,186,105,.28),transparent_55%)] mix-blend-soft-light" />
-        <div className="pointer-events-none absolute inset-y-0 left-0 w-[62%] bg-gradient-to-r from-[rgba(241,230,213,.92)] via-[rgba(241,230,213,.55)] to-transparent" />
+        <div className="pointer-events-none absolute inset-y-0 left-0 w-[50%] bg-gradient-to-r from-[rgba(236,224,206,.8)] via-[rgba(236,224,206,.3)] to-transparent" />
 
         {/* viewfinder brackets */}
         <div className="pointer-events-none absolute inset-6 sm:inset-10">

@@ -31,7 +31,7 @@ Prach walks one house from a street address to a signed permit. It pins the plot
 
 > **Fastest way to try it:** clone, `npm install`, `npm run dev`, open `http://localhost:3000/project?place=indore`. It runs with **zero API keys** on the three sample plots. See [Run it in 60 seconds](#run-it-in-60-seconds). A deployed copy with AI switched off is at [prach-swart.vercel.app](https://prach-swart.vercel.app).
 
-**Contents:** [Problem](#the-problem) · [What it does](#what-it-does) · [Results](#results) · [How it works](#how-it-works) · [Product reference](#product-reference) · [Safety and limits](#safety-and-limits) · [AI, cost and monitoring](#ai-cost-and-monitoring) · [Run it](#run-it-in-60-seconds) · [Configuration](#configuration) · [API](#api) · [Layout](#project-layout) · [Demo film](#how-the-demo-was-made) · [Notes](#notes)
+**Contents:** [Problem](#the-problem) · [What it does](#what-it-does) · [Results](#results) · [How it works](#how-it-works) · [Product reference](#product-reference) · [Safety and limits](#safety-and-limits) · [AI, cost and monitoring](#ai-cost-and-monitoring) · [Visit analytics](#visit-analytics) · [Run it](#run-it-in-60-seconds) · [Configuration](#configuration) · [API](#api) · [Layout](#project-layout) · [Demo film](#how-the-demo-was-made) · [Notes](#notes)
 
 ---
 
@@ -55,7 +55,7 @@ Type an address (Google Places, proxied server-side), use GPS, or tap the satell
 
 <img src="docs/img/2-frame-check.jpg" width="880" alt="Step 2: the plot frame on the satellite photo with the AI frame check asking for a nudge" />
 
-Four draggable corners on the satellite photo. Side lengths and area update live (sq ft, sq m, grounds, cents). **Gemini 2.5 Flash** looks at the satellite photo with the frame drawn on it and says whether it sits on one real plot. If it doesn't, it says how far to move it, and one tap applies the nudge. Owner, survey or khasra number go in once and travel with the file.
+Four draggable corners on the satellite photo. Side lengths and area update live (sq ft, sq m, grounds, cents). **Gemini 2.5 Flash** looks at the satellite photo with the frame drawn on it and says whether it sits on one real plot. If it doesn't, it says how far to move it, and one tap applies the nudge; advice under a metre is shown as a close fit with an optional fine-tune. The sample plots are traced from the satellite photo, so their frames sit on a real plot. OpenStreetMap outlines are not drawn over the photo because they are often metres off Google's imagery. Owner, survey or khasra number go in once and travel with the file.
 
 | You do | You see | Checked by |
 |---|---|---|
@@ -67,7 +67,7 @@ Four draggable corners on the satellite photo. Side lengths and area update live
 
 <img src="docs/img/3-site.jpg" width="880" alt="Step 3: the clay 3D street around the plot with what the rules allow" />
 
-Roads (with widths), neighbouring buildings, parks and trees from OpenStreetMap become a clay 3D street. A green box shows the envelope the rules allow. With a Maps key, the panel adds air quality, weather, rooftop solar potential and the Street View frontage photo. It also names the likely approval route.
+Roads (with widths), neighbouring buildings, parks and trees from OpenStreetMap become a clay 3D street. Where OpenStreetMap is too coarse (the Indore sample), the street is drawn from the plot pattern measured on the satellite photo (row plots, a facing row and back-to-back rows) and labelled as such, with typical rather than surveyed neighbour heights. A green box shows the envelope the rules allow. With a Maps key, the panel adds air quality, weather, rooftop solar potential, the Street View frontage photo and an **Around the plot** gallery: up to six Street View photos from the panoramas within about 100 m, each looking towards the plot (Google panoramas only, each paid for once and cached). It also names the likely approval route.
 
 ### 4. Plan with the agent
 
@@ -81,13 +81,13 @@ Prach draws 2–3 floor plans that fit the footprint. You can also trace your ar
 | "Fix every rule" | Every safe fix is applied | Full rule check re-runs |
 | "Show me the first floor" | The 3D view changes | None |
 
-Walls can be dragged in place (neighbouring rooms follow), and rooms renamed, split or merged. Plans export to DXF.
+When the brief or layout changes, the previous plan stays on screen as a **Before** card next to the redrawn one. Walls can be dragged in place (neighbouring rooms follow), and rooms renamed, split or merged. Plans export to DXF.
 
 ### 5. 3D twin
 
 <img src="docs/img/5-twin.jpg" width="880" alt="Step 5: the roof-off 3D twin with furnished rooms" />
 
-The house stands on its real street in three.js, roof off, floor by floor, with furniture and room sizes. You can fly in, take front, side, top or 3/4 views, see winter sun and shadows, and play a month-by-month build sequence. The model exports to glTF (.glb, metres) for Revit, Blender or SketchUp.
+The house stands on its real street in three.js, roof off, floor by floor, with furniture and room sizes. You can fly in, take front, side, top or 3/4 views, see winter sun and shadows, and play a month-by-month build sequence. **On the street** shows the design from four sides (eye level from across the road, front, back and from above), rendered live from the model whenever the plan changes; tap one to fly there. For the Indore sample, a **Photoreal** toggle shows the street, front and from-above views as photos made once from the model's own depth and edges with open models on a local GPU (Stable Diffusion 1.5 with Realistic Vision and ControlNet), labelled as AI illustrations. The model exports to glTF (.glb, metres) for Revit, Blender or SketchUp.
 
 ### 6. Rule check
 
@@ -208,6 +208,7 @@ The 7 failures were Gemini 2.5 Flash retired on AI Studio for new keys (three 40
 | `/inspect` | Valuer, officer, buyer | Permit, 6 guided photos, tape measurements | Memo with deviations and clauses, signed by a person |
 | `/memos`, `/memo/[id]` | Inspector | None | Memos stored only on this device (IndexedDB) |
 | `/rules` | Anyone | None | Every rule table, its clause, source and verification status |
+| `/analytics` | The team | Range, environment; passcode in production | Read-only visit report (see [Visit analytics](#visit-analytics)) |
 
 **Sample projects** ([`src/lib/project/places.ts`](src/lib/project/places.ts))
 
@@ -232,17 +233,18 @@ The 7 failures were Gemini 2.5 Flash retired on AI Studio for new keys (three 40
 - **The AI never decides.** Models only propose observations or edits. The rule engine decides with explicit tolerances (tape ±0.10 m, height from floors ±0.60 m). Disagreement or confidence below 0.7 goes to **a person**.
 - **Filing is a rehearsal.** Government portals (ABPAS, TN Single Window) do not accept filings from other apps. The tracker, query, fee demand, application number and officer desk are simulated. Each route links to the real portal.
 - **Fictional data.** Sample owners (R. Sharma), khasra and survey numbers, plots and documents are fictional. The specimen papers in [`public/docs/samples/`](public/docs/samples) are watermarked "Specimen · Not a legal document". Real uploads stay on the user's device; only these specimens are sent to Gemini.
-- **AI-generated media, labelled in the app.** The homepage film hero, room photos, photoreal "3D render → photo" views, the as-built morph, the icon set and the logo were made with Google Flow (Nano Banana 2.1 images, Veo 3.1 video). None is used as evidence.
+- **AI-generated media, labelled in the app.** The Indore photoreal street views (open models, generated locally once and shipped as images), the homepage film hero, room photos, photoreal "3D render → photo" views, the as-built morph, the icon set and the logo were made with Google Flow (Nano Banana 2.1 images, Veo 3.1 video). None is used as evidence.
 - **Mapped vs estimated.** Footprints and roads come from OpenStreetMap. Neighbour heights marked "estimate" are guesses from footprint size. Plot frames are not a survey.
 - **Rule text** comes from secondary copies. Check it against the gazette before any enforcement use.
 - **Not advice and not an order.** Prach is a pre-check and triage tool, not legal advice, a sanction or an enforcement order.
-- **Abuse limits.** `/api/analyze` is capped at 6 requests per IP per 10 minutes and 80 per server per day. `/api/osm` is rate-limited per IP. Dev-only routes return 404 in production.
+- **Abuse limits.** `/api/analyze` is capped at 6 requests per IP per 10 minutes and 80 per server per day. `/api/osm` and `/api/track` are rate-limited per IP. Dev-only routes return 404 in production.
+- **Visit analytics** stores no IP addresses and nothing a visitor types. See [Visit analytics](#visit-analytics).
 
 ## AI, cost and monitoring
 
 | Job | Model | Fallback | Off (no keys) |
 |---|---|---|---|
-| Ask Prach (agent, actions) | Claude Haiku 5.5 | — | Answers from the rule engine |
+| Ask Prach (agent, actions) | Claude Haiku 5.5 | Gemini 2.5 Flash-Lite on Vertex AI, then Gemini 3.1 Flash-Lite on AI Studio (text only, same actions); `PRACH_ASSIST=gemini` puts Gemini first | Answers from the rule engine |
 | Frame check | Gemini 2.5 Flash on Vertex AI | Gemini 3.1 Flash-Lite on AI Studio | Panel says AI is off |
 | Plan drawing read | Gemini 2.5 Flash on Vertex AI | Gemini 3.1 Flash-Lite on AI Studio | Trace by hand |
 | Document check | Gemini 2.5 Flash on Vertex AI | Gemini 3.1 Flash-Lite on AI Studio | Skipped; the officer checks the originals |
@@ -263,6 +265,22 @@ tail -n 5 .ai-usage/usage.jsonl                  # raw rows: provider, endpoint,
 ```
 
 Each call is also logged to the server console as `[ai] provider model feature ok in=… out=… $… ms endpoint`.
+
+### Visit analytics
+
+Every page view and every step in the flow is stored in a Turso (libSQL) table, `prach_events`. `/analytics` shows the report and never writes.
+
+| What is recorded | How |
+|---|---|
+| Page views, entry page, time on page (visible tab only) | `src/components/Analytics.tsx`, sent with `navigator.sendBeacon` to `POST /api/track` |
+| How far each visit got in `/project` (pin → submit), and on which sample or region | `track("step")` in [`Project.tsx`](src/app/project/Project.tsx) |
+| Outcomes: AI frame check (aligned or nudge), AI document check (problems found), Ask Prach questions (AI or rule engine), filings, officer decisions | `track()` calls in [`src/lib/analytics/track.ts`](src/lib/analytics/track.ts) |
+| Country, region, city | Vercel's geo headers, on the deployed site only |
+| Device, browser, OS, screen size, language, referring site | User agent and browser; the referrer is the site name only |
+
+The report has headline numbers (visitors, new visitors, visits, page views, time per visit, filings, questions), visitors per day, the step funnel, AI outcomes, top pages, referrers, places, devices, and the last 40 visits with what each one did. You can filter by range (24 h to all time) and by environment (live site, local dev, preview).
+
+**Not stored:** IP addresses, addresses typed into the search, questions typed to Ask Prach, or document contents. A visitor is a random id in their own browser. Bots and automated browsers (`navigator.webdriver`) are skipped. "Don't count this browser" on `/analytics` opts your own browser out. In production, `/analytics` needs the `ANALYTICS_KEY` passcode; in local dev it is open.
 
 ## Run it in 60 seconds
 
@@ -322,8 +340,11 @@ All variables are optional. Copy [`.env.example`](.env.example) to `.env.local`.
 | `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` | Gemini on Vertex AI (primary), Chirp voice | Uses gcloud Application Default Credentials; location defaults to `global` |
 | `GEMINI_API_KEY` | Gemini on AI Studio (fallback) | Runs Gemini 3.1 Flash-Lite |
 | `CHIRP_VOICE` | Guide voice name | Default `Aoede` |
+| `PRACH_ASSIST` | Ask Prach engine order | `gemini` tries Gemini Flash-Lite before Claude Haiku |
 | `NEXT_PUBLIC_GOOGLE_MAPS_KEY` | Satellite map, Photorealistic 3D Tiles in Studio | Sent to the browser: restrict by HTTP referrer |
 | `GOOGLE_MAPS_KEY` | Address search (Places New), Static Maps for the frame check, Street View, Air Quality, Weather, Solar | Server-side only. Without Static Maps the frame check uses Esri World Imagery |
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Visit analytics: recording and the `/analytics` report | The table `prach_events` is created on first use |
+| `ANALYTICS_KEY` | Passcode for `/analytics` in production | Without it, the report is closed in production |
 
 ## API
 
@@ -334,7 +355,8 @@ All routes are under `src/app/api/`. None returns secrets.
 | GET | `/api/places?q=…` · `?id=…` | Address autocomplete (India) and place location, Places API (New) |
 | GET | `/api/osm?lat=…&lng=…` | Buildings, streets, parks and trees around a point (Overpass mirrors, cache, bundled samples) |
 | GET | `/api/site/env?lat=…&lng=…` | Air quality, weather, rooftop solar, Street View availability |
-| GET | `/api/site/streetview?lat&lng&plat&plng` | Street View photo of the plot's frontage |
+| GET | `/api/site/streetview?lat&lng&plat&plng` | Street View photo from a panorama towards the plot (cached) |
+| GET | `/api/site/around?lat=…&lng=…` | Up to six Street View panoramas around the plot (free metadata lookups, cached) |
 | POST | `/api/ai/frame-check` | Gemini checks the plot frame on the satellite photo |
 | GET · POST | `/api/ai/plan` | Readiness · Gemini reads a plan drawing into room boxes |
 | POST | `/api/ai/doc-check` | Gemini cross-checks ownership papers against the project |
@@ -342,6 +364,8 @@ All routes are under `src/app/api/`. None returns secrets.
 | GET · POST | `/api/analyze` | Readiness · two-model as-built photo survey |
 | GET · POST | `/api/voice` (`?op=tts` · `?op=stt`) | Readiness · Chirp 3 HD speech and Chirp 3 transcription |
 | GET | `/api/ai/usage` | Spend, budget, calls and tokens per model |
+| POST | `/api/track` | Visit beacon: one page view, time on page or flow event (always 204) |
+| GET | `/api/analytics?days=30&env=production` | Read-only visit report; header `x-analytics-key` in production |
 | GET | `/api/ai/ping?via=vertex\|studio\|claude` | Dev only: one tiny metered call per endpoint |
 | GET · POST | `/api/dev/plate`, POST `/api/dev/save` | Dev only: save exported 3D frames and generated media |
 
@@ -359,6 +383,7 @@ All routes are under `src/app/api/`. None returns secrets.
 | [`src/lib/project/`](src/lib/project) | Plot frame, planner, Indore and TN rules, approval routes, filings, DXF, sun, samples, tests |
 | [`src/lib/site/`](src/lib/site) | OSM read, geo helpers, feasibility, tests |
 | [`src/lib/ai/`](src/lib/ai) | Claude, Gemini and Chirp clients, all through the meter |
+| [`src/lib/analytics/`](src/lib/analytics), [`src/app/analytics/`](src/app/analytics) | Visit tracking (browser and Turso store) and the read-only report |
 | [`src/lib/vision/`](src/lib/vision) | Two-model as-built photo survey |
 | [`src/lib/twin/`](src/lib/twin) | three.js street and building twin |
 | [`src/components/`](src/components) | Shared UI: twins, demo director, compare slider, tab bar |
@@ -376,14 +401,14 @@ The film is a real capture of the app, not a screen recording:
 
 1. **Capture without stutter.** A Playwright script drives the dev server (AI on) through the whole Indore flow in one take: typing, clicks, frame check, plan request, 3D, rules, documents, filing and the officer's approval. An init script replaces the page clock (timers, `requestAnimationFrame`, `performance.now`, CSS and Web animations) with virtual time. Each frame is stepped 1/30 s and grabbed with Chrome DevTools `Page.captureScreenshot` at 2560×1440, so every frame is complete however slow the page is.
 2. **Narration.** Lines are spoken by the app's own `/api/voice` (Chirp 3 HD, en-IN), a synthetic voice, and metered like any other call.
-3. **Edit.** Remotion 4 assembles the take with camera zooms on each click and AI result, burned-in captions with step labels, and an `.srt` track. Cuts land on the beat of the score, which ducks under the voice.
+3. **Edit.** Remotion 4 assembles the take. It adds click ripples with labels ("Click · Start a project") and key hints (↓, Home, Enter, typing), a short step chip, and one-line burned-in captions plus a one-line `.srt` track. The camera zooms only where there is something small to read. A gentle grade (slightly darker, more contrast, soft vignette) keeps the cream UI from glaring. Cuts land on the beat of the score, which ducks under the voice.
 4. **Added material.** Title, data and architecture scenes are code-drawn canvas animations. Two short b-roll clips (the family, the approved home) were generated with Google Flow (Veo 3.1). The music was generated with Flow Music. All of it is AI-generated, and none is shown as the product.
-5. **Upscale.** Real-ESRGAN (`realesr-animevideov3`, ×2) runs locally on the GPU, then the result is encoded to 4K H.264.
+5. **Upscale.** Real-ESRGAN (`realesr-animevideov3`, ×2) runs locally on the GPU, then the result is encoded to 4K H.264 in standard BT.709 video range with a light sharpen.
 
 ## Notes
 
 - **When.** Built 27–29 Nov 2026 for BUILD 2036. The repository starts from Create Next App (commit `89ec1bb`); everything after it was written for this hackathon.
-- **Credits and data.** Map data © OpenStreetMap contributors (ODbL). Satellite imagery and Photorealistic 3D Tiles © Google; frame-check fallback imagery © Esri World Imagery. Audit figures from the Comptroller and Auditor General of India. CesiumJS, three.js, pdf.js and dxf-parser under their own licences.
+- **Credits and data.** Map data © OpenStreetMap contributors (ODbL). Satellite imagery and Photorealistic 3D Tiles © Google; frame-check fallback imagery © Esri World Imagery. Audit figures from the Comptroller and Auditor General of India. CesiumJS, three.js, pdf.js and dxf-parser under their own licences. Photoreal street views made with Realistic Vision V6 (CreativeML OpenRAIL-M), ControlNet v1.1 depth and canny, and the sd-vae-ft-mse VAE.
 - **Not done yet.** MP Bhumi Vikas Rules Rule 42 tables are not extracted. There is no accuracy benchmark for the AI checks on real plots or buildings. The two-model as-built survey has not been benchmarked on real buildings. Filing to real portals is not possible.
 - **Feature requests.** Open an issue with the city, the rule or the screen.
 - **License.** None chosen yet: all rights reserved until the team picks one.

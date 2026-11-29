@@ -29,13 +29,13 @@ const WALL_EXT = 0.2;
 const WALL_INT = 0.1;
 
 const COL = {
-  bg: 0xf1e6d5,
-  ground: 0xe9dcc6,
+  bg: 0xe9dfd0,
+  ground: 0xd5c7af,
   plot: 0xe2cfb2,
   road: 0x9f9483,
   roadEdge: 0xd8c8ae,
-  capN: 0xfdf6ea,
-  sideN: 0xead8bd,
+  capN: 0xe2d6c3,
+  sideN: 0xcfbb9f,
   green: 0xc2d4a4,
   water: 0xb3cfdc,
   crown: 0x8fb174,
@@ -159,7 +159,10 @@ export class TwinScene {
   private glide: { from: THREE.Vector3; to: THREE.Vector3; lf: THREE.Vector3; lt: THREE.Vector3; t0: number; dur: number } | null = null;
   private focus: number | "all" = "all";
   private cut = 1;
-  private neighbours: { mesh: THREE.Mesh; h: number }[] = [];
+  private neighbours: { mesh: THREE.Mesh; h: number; clay?: THREE.Material | THREE.Material[] }[] = [];
+  /** "pattern": the street is drawn from the plot pattern (OSM too coarse here). */
+  private street: "osm" | "pattern" = "osm";
+  private roadW = 7.2;
   private layer: "clay" | "heights" | "figure" = "clay";
   private showLabels = true;
   private at: LatLng | null = null;
@@ -180,7 +183,7 @@ export class TwinScene {
     // Supersample: at least 1.5x pixels even on standard screens, so edges and text stay crisp.
     r.setPixelRatio(Math.min(2, Math.max(1.5, window.devicePixelRatio)));
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.05;
+    r.toneMappingExposure = 0.94;
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -191,9 +194,9 @@ export class TwinScene {
     this.scene.fog = new THREE.Fog(COL.bg, 140, 260);
     const pm = new THREE.PMREMGenerator(r);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.32;
     pm.dispose();
-    this.scene.add(new THREE.HemisphereLight(0xfff8ee, 0xcdbfa8, 0.9));
+    this.scene.add(new THREE.HemisphereLight(0xf7efe2, 0xa8977d, 0.62));
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.3);
     sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);
@@ -215,7 +218,13 @@ export class TwinScene {
     this.controls.maxPolarAngle = Math.PI * 0.495;
     this.controls.minDistance = 1;
     this.controls.maxDistance = 320;
-    this.controls.addEventListener("start", () => (this.glide = null));
+    this.controls.addEventListener("start", () => {
+      this.glide = null;
+      if (this.camera.fov !== 38) {
+        this.camera.fov = 38;
+        this.camera.updateProjectionMatrix();
+      }
+    });
 
     this.scene.add(this.world, this.plotG, this.house, this.overlay, this.pinG, this.scaffold);
 
@@ -239,16 +248,16 @@ export class TwinScene {
     sky.height = 256;
     const sg = sky.getContext("2d")!;
     const grad = sg.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, "#f6dcb6");
-    grad.addColorStop(0.55, "#f3e7d6");
-    grad.addColorStop(1, "#efe4d3");
+    grad.addColorStop(0, "#d9c4a6");
+    grad.addColorStop(0.55, "#e6d9c6");
+    grad.addColorStop(1, "#e8ddcc");
     sg.fillStyle = grad;
     sg.fillRect(0, 0, 4, 256);
     const skyTex = new THREE.CanvasTexture(sky);
     skyTex.colorSpace = THREE.SRGBColorSpace;
     this.sky = skyTex;
     this.scene.background = skyTex;
-    this.scene.fog = new THREE.Fog(0xf1e4d0, 150, 280);
+    this.scene.fog = new THREE.Fog(0xe4d8c6, 190, 380);
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas.parentElement ?? canvas);
@@ -392,7 +401,9 @@ export class TwinScene {
   }
 
   // ── context: the street around the plot ──
-  setContext(measure: FrameMeasure, osm: OsmData, proposal: Proposal, at: LatLng) {
+  setContext(measure: FrameMeasure, osm: OsmData, proposal: Proposal, at: LatLng, opts: { street?: "osm" | "pattern"; roadW?: number; frontSetback?: number } = {}) {
+    this.street = opts.street ?? "osm";
+    this.roadW = opts.roadW ?? proposal.roadWidthM ?? 7.2;
     this.measure = measure;
     this.at = at;
     this.bearing = measure.bearing;
@@ -413,6 +424,14 @@ export class TwinScene {
     g.rotation.x = -Math.PI / 2;
     g.receiveShadow = true;
     this.world.add(g);
+
+    if (this.street === "pattern") {
+      this.buildPattern(at, opts.frontSetback ?? proposal.setbacks.front ?? 3);
+      this.drawPlot(proposal);
+      this.setSun(this.hour);
+      this.setLayer(this.layer);
+      return;
+    }
 
     // greens and water
     for (const gr of osm.greens ?? []) {
@@ -609,6 +628,128 @@ export class TwinScene {
     this.setLayer(this.layer);
   }
 
+  /**
+   * The street from the plot pattern, for places where OpenStreetMap footprints are too coarse
+   * (Indore's schemes): row plots of the same frontage along the road, a facing row across it,
+   * and back-to-back rows behind, as measured on the satellite photo. Heights are typical
+   * (G+1 / G+2), so the panel labels this street as illustrative.
+   */
+  private buildPattern(at: LatLng, frontSetback: number) {
+    const W = this.W,
+      D = this.D,
+      rw = this.roadW;
+    const R = rng(Math.round(at.lat * 1e5) ^ Math.round(at.lng * 1e5));
+    const front = -D / 2; // our plot's road edge (z)
+    const z1 = front - rw; // the facing row's road edge
+    const roads = [front - rw / 2, D / 2 + D + rw / 2, z1 - 2 * D - rw / 2];
+    // roads with footpaths
+    const roadM = mat(0x8c8476, { roughness: 0.95 });
+    const walkM = mat(0xc8b99f, { roughness: 1 });
+    for (const zc of roads) {
+      const walk = new THREE.Mesh(new THREE.BoxGeometry(260, 0.12, rw + 2.6), walkM);
+      walk.position.set(0, 0.06, zc);
+      walk.receiveShadow = true;
+      const road = new THREE.Mesh(new THREE.BoxGeometry(260, 0.14, rw), roadM);
+      road.position.set(0, 0.07, zc);
+      road.receiveShadow = true;
+      this.world.add(walk, road);
+    }
+    const el = document.createElement("div");
+    el.className = "twin-tag twin-tag-road";
+    el.textContent = `${rw.toFixed(1)} m road`;
+    const tag = new CSS2DObject(el);
+    tag.position.set(-W * 1.6, 0.4, roads[0]);
+    this.world.add(tag);
+
+    // muted house colours: sand, peach, pale yellow, sage, off-white
+    const walls = [0xdcc7aa, 0xd9b9a0, 0xdfd0ae, 0xc9cbb8, 0xe0d2c0, 0xcfbba5, 0xd8c3b8];
+    const caps = [0xe3d8c6, 0xdcd0bc, 0xe6dccb];
+    const darkM = mat(0x2f2c29, { roughness: 0.6 });
+    const glassM = mat(0x7f97a0, { roughness: 0.25, metalness: 0.1 });
+    const spots: THREE.Vector3[] = [];
+    // one row of houses; z0 = the row's road edge, dir = the side the row extends to
+    const row = (z0: number, dir: 1 | -1, skip0: boolean) => {
+      for (let k = -8; k <= 8; k++) {
+        if (skip0 && k === 0) continue;
+        const x = k * W;
+        const fs = frontSetback + (R() - 0.5) * 1.2;
+        const depth = D - fs - 1.5;
+        const floors = R() < 0.55 ? 2 : R() < 0.8 ? 3 : 1;
+        const h = floors * 3.15 + 0.3;
+        const wall = mat(walls[Math.floor(R() * walls.length)], { roughness: 0.93 });
+        const cap = mat(caps[Math.floor(R() * caps.length)], { roughness: 0.9 });
+        const m = new THREE.Mesh(new THREE.BoxGeometry(W - 0.06, h, depth), [wall, wall, cap, wall, wall, wall]);
+        const zc = z0 + dir * (fs + depth / 2);
+        m.position.set(x, h / 2, zc);
+        m.castShadow = m.receiveShadow = true;
+        this.world.add(m);
+        this.neighbours.push({ mesh: m, h, clay: m.material as THREE.Material[] });
+        const face = z0 + dir * fs;
+        // parapet on the road face
+        const p = new THREE.Mesh(new THREE.BoxGeometry(W - 0.06, 0.9, 0.18), wall);
+        p.position.set(x, h + 0.45, face + dir * 0.09);
+        p.castShadow = true;
+        this.world.add(p);
+        // stair head and water tank on many roofs
+        if (R() < 0.7) {
+          const sh = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.5, 3), wall);
+          sh.position.set(x + (R() - 0.5) * (W - 3), h + 1.25, zc + dir * depth * 0.18);
+          sh.castShadow = true;
+          this.world.add(sh);
+        }
+        if (R() < 0.8) {
+          const t = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.1, 14), darkM);
+          t.position.set(x + (R() - 0.5) * (W - 2), h + 0.55, zc - dir * depth * 0.2);
+          t.castShadow = true;
+          this.world.add(t);
+        }
+        // first-floor balcony and openings on the road face
+        if (floors >= 2) {
+          const b = new THREE.Mesh(new THREE.BoxGeometry(W - 1.2, 0.18, 0.9), cap);
+          b.position.set(x, 3.15, face - dir * 0.45);
+          b.castShadow = true;
+          this.world.add(b);
+        }
+        for (let fl = 0; fl < floors; fl++) {
+          const win = new THREE.Mesh(new THREE.BoxGeometry(Math.min(2.4, W - 2.6), 1.3, 0.06), fl === 0 && R() < 0.5 ? darkM : glassM);
+          win.position.set(x + (R() < 0.5 ? -1 : 1) * 1.2, fl * 3.15 + 1.6, face - dir * 0.04);
+          this.world.add(win);
+        }
+        // front boundary wall with a gate gap
+        const bw = new THREE.Mesh(new THREE.BoxGeometry(W - 3.2, 1.1, 0.2), wall);
+        bw.position.set(x + 1.5, 0.55, z0 + dir * 0.1);
+        bw.castShadow = true;
+        this.world.add(bw);
+        // trees on the verge, but none right in front of the street-view camera
+        const keepClear = z0 === z1 && Math.abs(x) < W * 1.6;
+        if (R() < 0.45 && !keepClear) spots.push(new THREE.Vector3(x + (R() - 0.5) * W * 0.6, 0, z0 - dir * 1.0));
+      }
+    };
+    row(front, 1, true); // our row (our plot at k = 0)
+    row(D / 2 + D, -1, false); // back-to-back row, facing the rear road
+    row(z1, -1, false); // across the road
+    row(z1 - 2 * D, 1, false); // its back-to-back row
+    // street trees
+    const crownG = new THREE.IcosahedronGeometry(1, 1);
+    const trunkG = new THREE.CylinderGeometry(0.12, 0.17, 1, 6);
+    const crowns = new THREE.InstancedMesh(crownG, mat(COL.crown, { roughness: 0.9, flatShading: true }), spots.length);
+    const trunks = new THREE.InstancedMesh(trunkG, mat(COL.trunk), spots.length);
+    const m4 = new THREE.Matrix4();
+    const colA = new THREE.Color(COL.crown),
+      colB = new THREE.Color(COL.crown2);
+    spots.forEach((p, i) => {
+      const sc = 1.5 + R() * 1.3;
+      m4.compose(new THREE.Vector3(p.x, 1.7 + sc * 0.9, p.z), new THREE.Quaternion(), new THREE.Vector3(sc, sc * 0.9, sc));
+      crowns.setMatrixAt(i, m4);
+      crowns.setColorAt(i, R() < 0.5 ? colA : colB);
+      m4.compose(new THREE.Vector3(p.x, 0.9, p.z), new THREE.Quaternion(), new THREE.Vector3(1, 1.8 + sc * 0.3, 1));
+      trunks.setMatrixAt(i, m4);
+    });
+    crowns.castShadow = true;
+    trunks.castShadow = true;
+    this.world.add(crowns, trunks);
+  }
+
   /** Map layers for the neighbourhood: clay model, heights ramp, or figure-ground. */
   setLayer(layer: "clay" | "heights" | "figure") {
     this.layer = layer;
@@ -616,7 +757,7 @@ export class TwinScene {
     const sideM = mat(COL.sideN, { roughness: 0.92 });
     const ramp = [0xf3e3c3, 0xf0c48c, 0xe79a5f, 0xd86b45, 0xb54a3a];
     for (const n of this.neighbours) {
-      if (layer === "clay") n.mesh.material = [capM, sideM];
+      if (layer === "clay") n.mesh.material = n.clay ?? [capM, sideM];
       else if (layer === "figure") n.mesh.material = mat(0x2a2723, { roughness: 1 });
       else {
         const i = Math.min(ramp.length - 1, Math.floor(n.h / 4));
@@ -1027,23 +1168,38 @@ export class TwinScene {
     const size = Math.max(this.W, this.D);
     const t = new THREE.Vector3(0, Math.min(top * 0.4, 6), 0);
     const R = size * 0.95 + top * 0.8;
+    const roadZ = -this.D / 2 - this.roadW / 2;
+    const hy = this.street === "pattern" ? top + 6 : top * 0.55 + 2; // stay above the neighbours
     const presets: Record<ViewName, [THREE.Vector3, THREE.Vector3]> = {
       aerial: [new THREE.Vector3(R * 0.62, R * 0.95, -R * 1.0), t],
       top: [new THREE.Vector3(0, size * 1.55 + top, -0.8), new THREE.Vector3(0, 0, 0)],
-      front: [new THREE.Vector3(0, top * 0.55 + 2, -R * 1.25), new THREE.Vector3(0, top * 0.45, 0)],
-      rear: [new THREE.Vector3(0, top * 0.55 + 2, R * 1.25), new THREE.Vector3(0, top * 0.45, 0)],
-      left: [new THREE.Vector3(R * 1.25, top * 0.55 + 2, 0), new THREE.Vector3(0, top * 0.45, 0)],
-      right: [new THREE.Vector3(-R * 1.25, top * 0.55 + 2, 0), new THREE.Vector3(0, top * 0.45, 0)],
-      street: [new THREE.Vector3(-this.W * 0.9, 1.7, -this.D / 2 - 6), new THREE.Vector3(0, top * 0.5, 0)],
+      front: [new THREE.Vector3(0, hy, -R * 1.25), new THREE.Vector3(0, top * 0.45, 0)],
+      // from behind, high enough to see over the back-to-back row
+      rear: [new THREE.Vector3(0, this.street === "pattern" ? top + 13 : hy, R * (this.street === "pattern" ? 1.05 : 1.25)), new THREE.Vector3(0, top * 0.45, this.D * 0.15)],
+      left: [new THREE.Vector3(R * 1.25, hy, 0), new THREE.Vector3(0, top * 0.45, 0)],
+      right: [new THREE.Vector3(-R * 1.25, hy, 0), new THREE.Vector3(0, top * 0.45, 0)],
+      // eye level, on the far footpath across the road, looking at the frontage
+      street: [new THREE.Vector3(this.W * 0.35, 1.65, roadZ - this.roadW / 2 - 1.1), new THREE.Vector3(0, top * 0.42, -this.D / 2 + 2)],
       context: [new THREE.Vector3(70, 95, -120), new THREE.Vector3(0, 0, 0)],
     };
     const [pos, look] = presets[name];
+    const fov = name === "street" ? 60 : 38;
+    if (this.camera.fov !== fov) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
     this.glideTo(pos, look, dur);
   }
 
   /** Cinematic: from the neighbourhood straight down onto the opened floor. */
   flyIn() {
-    this.camera.position.set(140, 170, -230);
+    if (this.camera.fov !== 38) {
+      this.camera.fov = 38;
+      this.camera.updateProjectionMatrix();
+    }
+    // Start close enough that the street reads through the haze.
+    if (this.street === "pattern") this.camera.position.set(55, 70, -95);
+    else this.camera.position.set(140, 170, -230);
     this.controls.target.set(0, 0, 0);
     this.glideTo(new THREE.Vector3(0, Math.max(this.W, this.D) * 1.55 + this.buildingTop(), -0.8), new THREE.Vector3(0, 0, 0), 4.2);
   }
@@ -1096,6 +1252,79 @@ export class TwinScene {
     this.setFocus(was, this.showLabels);
     const out = (await new GLTFExporter().parseAsync(root, { binary: true })) as ArrayBuffer;
     return new Blob([out], { type: "model/gltf-binary" });
+  }
+
+  /** Render named views without moving the live camera; returns JPEG data URLs. */
+  stills(names: ViewName[], width = 640, opts: { depth?: boolean } = {}): Record<string, string> {
+    const out: Record<string, string> = {};
+    const pos = this.camera.position.clone(),
+      tgt = this.controls.target.clone(),
+      glide = this.glide,
+      fov0 = this.camera.fov,
+      focus0 = this.focus;
+    this.setFocus("all", false);
+    const c = document.createElement("canvas");
+    const h = Math.round((width * this.canvas.height) / Math.max(1, this.canvas.width));
+    c.width = width;
+    c.height = h;
+    const g = c.getContext("2d")!;
+    const draw = () => (this.composer ? this.composer.render() : this.renderer.render(this.scene, this.camera));
+    for (const n of names) {
+      this.glide = null;
+      this.view(n, 0);
+      const gl = this.glide as { to: THREE.Vector3; lt: THREE.Vector3 } | null;
+      if (!gl) continue;
+      this.camera.position.copy(gl.to);
+      this.camera.lookAt(gl.lt);
+      draw();
+      g.drawImage(this.canvas, 0, 0, width, h);
+      out[n] = c.toDataURL("image/jpeg", 0.86);
+      if (opts.depth) {
+        // Linear depth (near = white), for depth-guided image models.
+        const dist = gl.to.distanceTo(gl.lt);
+        const dn = Math.max(0.5, dist * 0.35),
+          df = dist * 3.2;
+        const dm = new THREE.ShaderMaterial({
+          uniforms: { dn: { value: dn }, df: { value: df } },
+          vertexShader: `varying float vz;
+            void main() {
+              vec4 p = vec4(position, 1.0);
+              #ifdef USE_INSTANCING
+                p = instanceMatrix * p;
+              #endif
+              vec4 mv = modelViewMatrix * p;
+              vz = -mv.z;
+              gl_Position = projectionMatrix * mv;
+            }`,
+          fragmentShader: `uniform float dn; uniform float df; varying float vz;
+            void main() { float d = clamp((vz - dn) / (df - dn), 0.0, 1.0); gl_FragColor = vec4(vec3(pow(1.0 - d, 1.4)), 1.0); }`,
+        });
+        const bg = this.scene.background,
+          fog = this.scene.fog,
+          tm = this.renderer.toneMapping;
+        this.scene.background = new THREE.Color(0x000000);
+        this.scene.fog = null;
+        this.scene.overrideMaterial = dm;
+        this.renderer.toneMapping = THREE.NoToneMapping;
+        this.renderer.render(this.scene, this.camera);
+        g.drawImage(this.canvas, 0, 0, width, h);
+        out[`${n}:depth`] = c.toDataURL("image/png");
+        this.scene.overrideMaterial = null;
+        this.scene.background = bg;
+        this.scene.fog = fog;
+        this.renderer.toneMapping = tm;
+        dm.dispose();
+      }
+    }
+    this.setFocus(focus0, this.showLabels);
+    this.glide = glide;
+    this.camera.fov = fov0;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.copy(pos);
+    this.controls.target.copy(tgt);
+    this.camera.lookAt(tgt);
+    draw();
+    return out;
   }
 
   snapshot(): string {

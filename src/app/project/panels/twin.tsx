@@ -200,6 +200,8 @@ export function TwinPanel({ state, d, view, setView, twin, picked, setPicked, up
         </Section>
       )}
 
+      <StreetViews twin={twin} placeId={state.placeId} planKey={`${state.planId}|${JSON.stringify(state.program)}|${d.plan.floors.map((x) => x.rooms.length).join(",")}|${state.proposal.floorHeightM}`} />
+
       {state.placeId && <PhotoReal id={state.placeId} />}
 
       <Section kicker="Floors" title="Area by floor">
@@ -286,6 +288,55 @@ function PhotoReal({ id }: { id: string }) {
         </div>
       )}
       <p className="text-[11.5px] leading-snug text-[var(--p-faint)]">Made in Google Flow (Nano Banana{films ? ", Veo" : ""}) from this project&apos;s 3D frames. Illustrative: the 3D model and drawings stay the source of truth.</p>
+    </Section>
+  );
+}
+
+const STREET: [ViewName, string][] = [
+  ["street", "From the street"],
+  ["front", "Front"],
+  ["rear", "Back"],
+  ["aerial", "From above"],
+];
+
+/** The design on its street from four sides: live from the 3D model, plus photoreal versions for samples. */
+function StreetViews({ twin, placeId, planKey }: { twin: RefObject<TwinHandle | null>; placeId: string | null; planKey: string }) {
+  const [shots, setShots] = useState<Record<string, string>>({});
+  const [mode, setMode] = useState<"3d" | "photo">("3d");
+  // Photoreal views exist for the street, front and from-above angles; the back stays live 3D.
+  const PHOTO = ["street", "front", "aerial"];
+  const photos = useMedia(...PHOTO.map((n) => `/media/project/${placeId ?? "none"}-street-${n}.jpg`));
+  useEffect(() => {
+    // Re-render the four views shortly after the design changes (the model rebuilds first).
+    const t = window.setTimeout(() => setShots(twin.current?.stills(STREET.map(([n]) => n), 560) ?? {}), 1600);
+    return () => window.clearTimeout(t);
+  }, [planKey, twin]);
+  const showPhoto = mode === "photo" && photos && placeId;
+  return (
+    <Section kicker="On the street" title="How it will stand on the street" right={photos ? <Seg small value={mode} options={[["3d", "3D"], ["photo", "Photoreal"]]} onChange={setMode} /> : undefined}>
+      <div className="grid grid-cols-2 gap-2">
+        {STREET.map(([n, label]) => {
+          const photo = showPhoto && PHOTO.includes(n);
+          const src = photo ? `/media/project/${placeId}-street-${n}.jpg` : shots[n];
+          return (
+            <button key={n} onClick={() => twin.current?.view(n)} className="group relative aspect-[16/10] overflow-hidden rounded-xl bg-[var(--p-sunk)] ring-1 ring-[var(--p-line)]" title={`Show the ${label.toLowerCase()} view in 3D`}>
+              {src ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={src} alt={`${label}: ${photo ? "photoreal illustration" : "live 3D view"} of the design on its street`} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+              ) : (
+                <span className="absolute inset-0 animate-pulse" />
+              )}
+              <span className="absolute bottom-1.5 left-1.5 rounded-full bg-black/55 px-2 py-0.5 text-[10.5px] font-semibold text-white">{label}</span>
+              {showPhoto && <span className="absolute right-1.5 top-1.5 rounded-full bg-black/55 px-1.5 py-0.5 font-mono text-[9px] text-white/85">{photo ? "AI" : "3D"}</span>}
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-[11.5px] leading-snug text-[var(--p-faint)]">
+        {showPhoto
+          ? "Photoreal views made from this design's own 3D frames with open models (Stable Diffusion 1.5, Realistic Vision, depth and edge ControlNets) on a local GPU. Illustrative: the 3D model and drawings stay the source of truth."
+          : "Rendered live from the 3D model; they update when the plan changes. Tap a view to fly there."}
+      </p>
     </Section>
   );
 }

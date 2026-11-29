@@ -71,6 +71,7 @@ export function SiteLife({ pin }: { pin: LatLng }) {
           </figcaption>
         </figure>
       )}
+      <AroundPlot pin={pin} />
       <div className="grid grid-cols-2 gap-2">
         {env.air && (
           <div className="rounded-2xl bg-[var(--p-card)] p-3 ring-1 ring-[var(--p-line)]">
@@ -121,6 +122,50 @@ export function SiteLife({ pin }: { pin: LatLng }) {
         </div>
       )}
       <p className="text-[10.5px] text-[var(--p-faint)]">Live from Google Maps Platform: Air Quality, Weather, Solar and Street View.</p>
+    </div>
+  );
+}
+
+type Around = { plat: number; plng: number; date: string | null; distM: number; side: string };
+const aroundMemo = new Map<string, Around[]>();
+
+/** Street View photos from the panoramas around the plot, each looking towards it. */
+function AroundPlot({ pin }: { pin: LatLng }) {
+  const k = `${pin.lat.toFixed(4)},${pin.lng.toFixed(4)}`;
+  const [views, setViews] = useState<Around[] | null>(() => aroundMemo.get(k) ?? null);
+  useEffect(() => {
+    if (aroundMemo.has(k)) return;
+    let dead = false;
+    fetch(`/api/site/around?lat=${pin.lat}&lng=${pin.lng}`)
+      .then((r) => r.json())
+      .then((j) => {
+        const v = (j.views ?? []) as Around[];
+        aroundMemo.set(k, v);
+        if (!dead) setViews(v);
+      })
+      .catch(() => !dead && setViews([]));
+    return () => {
+      dead = true;
+    };
+  }, [k, pin.lat, pin.lng]);
+  if (!views?.length) return null;
+  return (
+    <div>
+      <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--p-faint)]">
+        <Camera size={12} /> Around the plot · {views.length} street views
+      </p>
+      <div className="grid grid-cols-3 gap-1.5">
+        {views.map((v) => (
+          <figure key={`${v.plat},${v.plng}`} className="relative overflow-hidden rounded-xl ring-1 ring-[var(--p-line)]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/api/site/streetview?lat=${pin.lat}&lng=${pin.lng}&plat=${v.plat}&plng=${v.plng}`} alt={`Street View ${v.distM} m ${v.side} of the plot, looking towards it`} className="aspect-[4/3] w-full object-cover" loading="lazy" title={v.date ? `Street View, ${v.date}` : undefined} />
+            <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/65 to-transparent px-1.5 pb-1 pt-3 text-[9.5px] font-medium text-white">
+              {v.distM} m {v.side}
+              
+            </figcaption>
+          </figure>
+        ))}
+      </div>
     </div>
   );
 }

@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { loadMaps } from "@/lib/gmaps";
 import type { LatLng } from "@/lib/site/geo";
 import type { OsmData } from "@/lib/site/osm";
+
+const SHOW_OSM_ON_PHOTO = false;
 import { measureFrame, type PlotFrame } from "@/lib/project/frame";
 
 /**
@@ -104,7 +106,9 @@ export function MapCanvas({
     if (!ready || !gm || !m) return;
     osmLayer.current.forEach((p) => p.setMap(null));
     osmLayer.current = [];
-    if (!osm || mode === "view") return;
+    // OSM footprints are often metres off Google's imagery (crude in Indore), so they are
+    // not drawn over the photo; the 3D street uses them where small errors do not show.
+    if (!osm || mode === "view" || !SHOW_OSM_ON_PHOTO) return;
     for (const b of osm.buildings) {
       osmLayer.current.push(new gm.Polygon({ map: m, paths: b.ring, strokeColor: "#ffffff", strokeOpacity: 0.55, strokeWeight: 1, fillColor: "#ffffff", fillOpacity: 0.06, clickable: false, zIndex: 1 }));
     }

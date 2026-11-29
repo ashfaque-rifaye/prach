@@ -176,7 +176,10 @@ export async function analyzeFacades(photos: IncomingPhoto[]) {
             : err instanceof Error && err.message.startsWith("Gemini")
               ? err.message.slice(0, 80)
               : "Network error";
-  const proposerP = runPass(client, PROPOSER_MODEL, PROPOSER_PROMPT, photos).catch((e) => abstained(PROPOSER_MODEL, why(e)));
+  // Claude unavailable: Gemini proposes instead, so the survey still runs (two passes, one family).
+  const proposerP = runPass(client, PROPOSER_MODEL, PROPOSER_PROMPT, photos).catch((e) =>
+    e instanceof BudgetError ? abstained(PROPOSER_MODEL, e.message) : geminiPass(PROPOSER_PROMPT, photos).catch(() => abstained(PROPOSER_MODEL, why(e))),
+  );
   const verifierP = geminiPass(VERIFIER_PROMPT, photos).catch(async (e) => {
     if (e instanceof BudgetError) return abstained(VERIFIER_MODEL, e.message);
     // Gemini down on both endpoints: Haiku re-checks so the demo keeps two models.

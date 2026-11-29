@@ -12,7 +12,8 @@ import type { LatLng } from "@/lib/site/geo";
 import { measureFrame, uvToLatLng, type PlotFrame } from "@/lib/project/frame";
 import { PLACES, type Place } from "@/lib/project/places";
 import { derive, initialProject, programToProposal, refreshPlans, type ProjectState } from "@/lib/project/project";
-import { setbacksForPlan } from "@/lib/project/rules";
+import { regionOf, setbacksForPlan } from "@/lib/project/rules";
+import { track } from "@/lib/analytics/track";
 import type { Floor, Room } from "@/lib/project/plan";
 import { MapCanvas } from "./MapCanvas";
 import { TwinCanvas, type TwinHandle } from "./TwinCanvas";
@@ -80,6 +81,13 @@ export default function Project() {
   const [view, setView] = useState<ViewState>({ focus: "all", labels: typeof window === "undefined" || window.innerWidth >= 640, hour: 15, progress: null, cutaway: 1, layer: "clay", existing: true });
   const twin = useRef<TwinHandle>(null);
   const [coach, setCoach] = useState<number | null>(null);
+
+  // Analytics: how far each visit gets in the flow, and on which sample or region.
+  const placeId = state?.placeId ?? (state ? "own" : "none");
+  const region = state?.pin ? regionOf(state.pin) : "none";
+  useEffect(() => {
+    track("step", { step, place: placeId, region });
+  }, [step, placeId, region]);
 
   // persist
   useEffect(() => {
@@ -150,7 +158,8 @@ export default function Project() {
     const alias: Record<string, StepId> = { "3d": "twin", approval: "submit" };
     const want = q.get("step") ?? "frame";
     const stepId = (alias[want] ?? (STEPS.some((x) => x.id === want) ? want : "frame")) as StepId;
-    if (state?.placeId === place.id) {
+    // Reuse the saved project only if it is this sample at its current pin (samples get re-surveyed).
+    if (state?.placeId === place.id && state.pin.lat === place.at.lat && state.pin.lng === place.at.lng) {
       const home = derive(state).plan.floors.find((f) => f.use === "home")?.level ?? 0;
       window.setTimeout(() => {
         setStep(stepId);
@@ -392,6 +401,7 @@ export default function Project() {
                 osm={osm}
                 proposal={state.proposal}
                 pin={state.pin}
+                street={PLACES.find((p) => p.id === state.placeId)?.street}
                 plan={step === "site" ? null : d.plan}
                 origin={origin}
                 focus={step === "site" ? "all" : view.focus}
@@ -418,7 +428,7 @@ export default function Project() {
                   <LoaderCircle className="animate-spin text-[var(--p-muted)]" />
                 </div>
               )}
-              <p className="pointer-events-none absolute bottom-2 left-3 text-[10px] text-[var(--p-muted)]">Streets and footprints © OpenStreetMap contributors · heights estimated unless mapped</p>
+              <p className="pointer-events-none absolute bottom-2 left-3 text-[10px] text-[var(--p-muted)]">{PLACES.find((p) => p.id === state.placeId)?.street === "pattern" ? "Street drawn from the plot pattern on the satellite photo · neighbour heights typical, not surveyed" : "Streets and footprints © OpenStreetMap contributors · heights estimated unless mapped"}</p>
             </>
           )}
           {canvasKind === "plan" && state && d && <PlanBoard state={state} d={d} origin={origin} picked={picked} setPicked={setPicked} update={update} />}

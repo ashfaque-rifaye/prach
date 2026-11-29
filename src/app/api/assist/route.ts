@@ -1,16 +1,34 @@
 import { z } from "zod";
 import { Anthropic, claudeReady, claudeText, HAIKU } from "@/lib/ai/claude";
 import { BudgetError } from "@/lib/ai/meter";
+import { gemini, STUDIO_MODEL, studioReady, vertexReady } from "@/lib/ai/gemini";
 
 /**
  * "Ask Prach": the guide agent. Answers from this project's own facts and rule
  * checks, and returns actions the app carries out (change the brief, pick a
- * layout, fix every rule, go to a step, change the 3D view). Claude Haiku 5.5,
- * metered; off unless ANTHROPIC_API_KEY and PRACH_AI=on, in which case the app
- * falls back to Prach's deterministic rule engine.
+ * layout, fix every rule, go to a step, change the 3D view).
+ *
+ * Engines, in order (all metered, text only, no images):
+ *   1. Claude Haiku 5.5                      (ANTHROPIC_API_KEY)
+ *   2. Gemini 2.5 Flash-Lite on Vertex AI    (GOOGLE_CLOUD_PROJECT)
+ *   3. Gemini 3.1 Flash-Lite on AI Studio    (GEMINI_API_KEY)
+ * PRACH_ASSIST=gemini puts Gemini first. With none available (or PRACH_AI off)
+ * the app answers from Prach's deterministic rule engine instead.
  */
 export const maxDuration = 60;
-const MODEL = HAIKU;
+const LITE = "gemini-2.5-flash-lite";
+type Engine = { id: string; model: string; run: (system: string, content: string) => Promise<string> };
+
+function engines(prefer?: string | null): Engine[] {
+  const claude: Engine[] = claudeReady()
+    ? [{ id: "claude", model: HAIKU, run: async (system, content) => (await claudeText({ model: HAIKU, feature: "ask-prach", maxTokens: 700, effort: "low", noThinking: true, system, content })).text }]
+    : [];
+  const g: Engine[] = [
+    ...(vertexReady() ? [{ id: "vertex", model: LITE, run: async (system: string, content: string) => (await gemini({ via: "vertex", model: LITE, feature: "ask-prach", system, parts: [{ text: content }], json: true, maxTokens: 700 })).text }] : []),
+    ...(studioReady() ? [{ id: "studio", model: STUDIO_MODEL, run: async (system: string, content: string) => (await gemini({ via: "studio", model: STUDIO_MODEL, feature: "ask-prach", system, parts: [{ text: content }], json: true, maxTokens: 700 })).text }] : []),
+  ];
+  return (prefer ?? process.env.PRACH_ASSIST) === "gemini" ? [...g, ...claude] : [...claude, ...g];
+}
 const Body = z.object({ question: z.string().min(1).max(800), context: z.string().max(14_000), step: z.string().max(20).optional() });
 
 const Action = z.discriminatedUnion("type", [
@@ -46,11 +64,14 @@ Reply with JSON only: {"answer":"...","actions":[...]}`;
 const hits = new Map<string, number[]>();
 
 export async function GET() {
-  return Response.json({ ai: claudeReady(), model: claudeReady() ? MODEL : null });
+  const e = engines();
+  return Response.json({ ai: e.length > 0, model: e[0]?.model ?? null, fallbacks: e.slice(1).map((x) => x.model) });
 }
 
 export async function POST(req: Request) {
-  if (!claudeReady()) return Response.json({ error: "AI assistant is switched off" }, { status: 503 });
+  // Dev only: ?engine=gemini tries Gemini first, to test the fallback.
+  const list = engines(process.env.NODE_ENV !== "production" ? new URL(req.url).searchParams.get("engine") : null);
+  if (!list.length) return Response.json({ error: "AI assistant is switched off" }, { status: 503 });
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   const now = Date.now();
   const recent = (hits.get(ip) ?? []).filter((t) => now - t < 10 * 60_000);
@@ -59,30 +80,34 @@ export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Bad request" }, { status: 400 });
   const { question, context, step } = parsed.data;
-  try {
-    const { text } = await claudeText({
-      model: MODEL,
-      feature: "ask-prach",
-      maxTokens: 700,
-      effort: "low",
-      noThinking: true,
-      system: SYSTEM,
-      content: `Current step: ${step ?? "unknown"}\nProject facts and rule checks:\n${context}\n\nUser: ${question}`,
-    });
-    const m = text.match(/\{[\s\S]*\}/);
-    let reply: z.infer<typeof Reply> = { answer: text, actions: [] };
-    if (m) {
-      try {
-        const r = Reply.safeParse(JSON.parse(m[0]));
-        if (r.success) reply = r.data;
-      } catch {
-        /* plain text answer */
+  const content = `Current step: ${step ?? "unknown"}
+Project facts and rule checks:
+${context}
+
+User: ${question}`;
+  let last: unknown = null;
+  for (const e of list) {
+    try {
+      const text = await e.run(SYSTEM, content);
+      const m = text.match(/\{[\s\S]*\}/);
+      let reply: z.infer<typeof Reply> = { answer: text, actions: [] };
+      if (m) {
+        try {
+          const r = Reply.safeParse(JSON.parse(m[0]));
+          if (r.success) reply = r.data;
+        } catch {
+          /* plain text answer */
+        }
       }
+      if (!reply.answer.trim()) throw new Error("Empty answer");
+      return Response.json({ ...reply, model: e.model, engine: e.id });
+    } catch (err) {
+      last = err;
+      if (err instanceof BudgetError) break;
+      // try the next engine
     }
-    return Response.json({ ...reply, model: MODEL });
-  } catch (err) {
-    if (err instanceof BudgetError) return Response.json({ error: err.message }, { status: 402 });
-    const status = err instanceof Anthropic.APIError ? (err.status ?? 502) : 502;
-    return Response.json({ error: "The AI could not answer just now" }, { status });
   }
+  if (last instanceof BudgetError) return Response.json({ error: last.message }, { status: 402 });
+  const status = last instanceof Anthropic.APIError ? (last.status ?? 502) : 502;
+  return Response.json({ error: "The AI could not answer just now" }, { status });
 }

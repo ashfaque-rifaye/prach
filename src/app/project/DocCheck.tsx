@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CheckCircle2, CircleAlert, LoaderCircle } from "lucide-react";
 import { AiMark } from "@/components/AiMark";
+import { track } from "@/lib/analytics/track";
 import type { Derived, ProjectState } from "@/lib/project/project";
 
 /** AI document check: Gemini reads the attached papers and cross-checks them with the project. */
@@ -27,6 +28,7 @@ export function DocCheck({ docs, state, d }: { docs: Record<string, string>; sta
       if (!r.ok) throw new Error(j.error ?? "Document check failed");
       setRes(j);
       const bad = (j.checks as { ok: boolean }[]).filter((x) => !x.ok).length;
+      track("doc_check", { docs: (j.checks as unknown[]).length, problems: bad });
       window.dispatchEvent(new CustomEvent("prach-hint", { detail: { text: bad ? `I read the documents: ${bad} thing${bad > 1 ? "s" : ""} to fix before filing. ${j.summary}` : `I read the documents and they match the project. ${j.summary}`, speak: true } }));
     } catch (e) {
       setErr((e as Error).message);

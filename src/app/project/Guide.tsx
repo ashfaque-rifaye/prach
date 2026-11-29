@@ -7,6 +7,7 @@ import { Mic, Send, Square, Volume2, VolumeX, X } from "lucide-react";
 import { Orb, orbLevel, type OrbState } from "@/components/Orb";
 import type { Derived, ProjectState } from "@/lib/project/project";
 import { contextOf, localAnswer } from "./Assistant";
+import { track } from "@/lib/analytics/track";
 
 /**
  * The Prach guide: an orb you can tap and talk to. Answers come from the
@@ -162,6 +163,7 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
     if (!text.trim()) return;
     setQ("");
     setMsgs((m) => [...m, { who: "you", text }]);
+    track("ask_prach", { ai: !!ai, step });
     if (!ai) {
       setMsgs((m) => [...m, { who: "prach", text: localAnswer(text, state, d) }]);
       return;

@@ -13,6 +13,7 @@ export interface TwinHandle {
   flyIn: () => void;
   dive: (level: number, roomId: string) => void;
   snapshot: () => string | null;
+  stills: (names: ViewName[], width?: number, opts?: { depth?: boolean }) => Record<string, string>;
   totalMonths: () => number;
   exportGLB: (withContext: boolean) => Promise<Blob | null>;
 }
@@ -35,6 +36,8 @@ export interface TwinProps {
   cutaway?: number;
   layer?: "clay" | "heights" | "figure";
   initialView?: ViewName | "fly";
+  /** How to draw the street around the plot (see Place.street). */
+  street?: "osm" | "pattern";
   /** false: camera is driven by the page (no orbit, wheel or touch capture). */
   interactive?: boolean;
   /** Shift the picture right by this fraction of the width (0 = centred). */
@@ -58,6 +61,7 @@ export const TwinCanvas = forwardRef<TwinHandle, TwinProps>(function TwinCanvas(
     flyIn: () => scene.current?.flyIn(),
     dive: (l, r) => scene.current?.dive(l, r),
     snapshot: () => scene.current?.snapshot() ?? null,
+    stills: (n, w, o) => scene.current?.stills(n, w, o) ?? {},
     totalMonths: () => scene.current?.totalMonths() ?? 8,
     exportGLB: async (c) => (scene.current ? scene.current.exportGLB(c) : null),
   }));
@@ -77,14 +81,14 @@ export const TwinCanvas = forwardRef<TwinHandle, TwinProps>(function TwinCanvas(
     };
   }, []);
 
-  const { measure, osm, proposal, pin, plan, origin, focus, labels, envelope, setbacks, existing, pins, hour, progress, initialView } = props;
+  const { measure, osm, proposal, pin, plan, origin, focus, labels, envelope, setbacks, existing, pins, hour, progress, initialView, street } = props;
 
   // context (street, neighbours, plot)
-  const ctxKey = osm ? `${osm.buildings.length}-${measure.centre.lat.toFixed(6)}-${measure.centre.lng.toFixed(6)}-${measure.bearing.toFixed(2)}-${proposal.plotWidthM}-${proposal.plotDepthM}` : "none";
+  const ctxKey = osm ? `${osm.buildings.length}-${measure.centre.lat.toFixed(6)}-${measure.centre.lng.toFixed(6)}-${measure.bearing.toFixed(2)}-${proposal.plotWidthM}-${proposal.plotDepthM}-${street ?? "osm"}-${proposal.roadWidthM}` : "none";
   useEffect(() => {
     const s = scene.current;
     if (!s || !osm) return;
-    s.setContext(measure, osm, proposal, pin);
+    s.setContext(measure, osm, proposal, pin, { street, roadW: proposal.roadWidthM });
     if (initialView === "fly") s.flyIn();
     else s.view(initialView ?? "aerial", 2.2);
     // eslint-disable-next-line react-hooks/exhaustive-deps

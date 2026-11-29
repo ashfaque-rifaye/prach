@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Analytics } from "@/components/Analytics";
 import { DemoDirector } from "@/components/DemoDirector";
 import { ThemeRoute } from "@/components/ThemeRoute";
 import { Suspense } from "react";
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={null}>
           <ThemeRoute />
           <DemoDirector />
+          <Analytics />
         </Suspense>
         <main className="mx-auto w-full max-w-[1120px] px-4 pb-36 pt-[max(18px,env(safe-area-inset-top))] sm:px-6">{children}</main>
         <Suspense fallback={null}>
