@@ -23,7 +23,7 @@ export function PinPanel({ pin, state, busy, onPlace, onAddress, onUsePin, setPi
   return (
     <>
       <Section kicker="Client's address" title="Where will it be built?">
-        <AddressSearch onPick={onAddress} />
+        <AddressSearch onPick={onAddress} onSample={onPlace} />
         <div className="flex flex-wrap gap-2">
           <button
             className="p-btn h-9 text-[12.5px]"
@@ -63,8 +63,14 @@ export function PinPanel({ pin, state, busy, onPlace, onAddress, onUsePin, setPi
   );
 }
 
-function AddressSearch({ onPick }: { onPick: (at: LatLng, label: string) => void }) {
+function AddressSearch({ onPick, onSample }: { onPick: (at: LatLng, label: string) => void; onSample: (p: Place) => void }) {
   const [q, setQ] = useState("");
+  // Sample projects whose area or address matches what is typed (ready-made plot, survey and documents).
+  const samples = useMemo(() => {
+    const words = q.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+    if (!words.length) return [];
+    return PLACES.filter((p) => words.every((w) => `${p.area} ${p.address}`.toLowerCase().includes(w))).slice(0, 2);
+  }, [q]);
   const [items, setItems] = useState<{ id: string; main: string; secondary: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const session = useRef("");
@@ -85,7 +91,7 @@ function AddressSearch({ onPick }: { onPick: (at: LatLng, label: string) => void
     }, 260);
     return () => window.clearTimeout(t);
   }, [q]);
-  const show = q.trim().length >= 3 && items.length > 0;
+  const show = q.trim().length >= 3 && (items.length > 0 || samples.length > 0);
   return (
     <div className="relative">
       <div className="flex h-11 items-center gap-2 rounded-2xl border border-[var(--p-line)] bg-white px-3.5 focus-within:border-[var(--p-accent)]">
@@ -99,6 +105,26 @@ function AddressSearch({ onPick }: { onPick: (at: LatLng, label: string) => void
       </div>
       {show && (
         <ul className="p-card absolute inset-x-0 top-[50px] z-30 overflow-hidden p-1.5">
+          {samples.map((p) => (
+            <li key={p.id}>
+              <button
+                onClick={() => {
+                  setQ(p.area);
+                  setItems([]);
+                  onSample(p);
+                }}
+                className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left hover:bg-[var(--p-sunk)]"
+              >
+                <MapPin size={15} className="mt-0.5 shrink-0 text-[var(--p-accent)]" />
+                <span className="min-w-0">
+                  <span className="block truncate text-[13.5px] font-medium">
+                    {p.area} <span className="ml-1 rounded-full bg-[var(--p-sunk)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--p-muted)]">Sample project</span>
+                  </span>
+                  <span className="block truncate text-[11.5px] text-[var(--p-muted)]">{p.title} · {p.address}</span>
+                </span>
+              </button>
+            </li>
+          ))}
           {items.map((it) => (
             <li key={it.id}>
               <button
