@@ -283,7 +283,11 @@ export default function Project() {
   useEffect(() => {
     // demo director hooks
     const demo = (e: Event) => {
-      const x = (e as CustomEvent<{ op: string; lat?: number; lng?: number; address?: string; north?: number; east?: number }>).detail;
+      const x = (e as CustomEvent<{ op: string; id?: string; lat?: number; lng?: number; address?: string; north?: number; east?: number }>).detail;
+      if (x.op === "place" && x.id) {
+        const place = PLACES.find((p) => p.id === x.id);
+        if (place) start(place.at, place.address, place, "frame");
+      }
       if (x.op === "pin" && x.lat !== undefined && x.lng !== undefined) {
         setPin({ lat: x.lat, lng: x.lng });
         start({ lat: x.lat, lng: x.lng }, x.address ?? "Pinned plot", undefined, "frame");

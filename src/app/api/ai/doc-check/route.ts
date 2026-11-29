@@ -13,8 +13,8 @@ import { gemini, parseJson, studioReady, vertexReady } from "@/lib/ai/gemini";
 export const maxDuration = 60;
 const ALLOWED = ["deed", "patta", "ec", "fmb", "tax", "own", "khasra", "aff"];
 const Body = z.object({
-  docs: z.array(z.string()).max(6),
-  facts: z.object({ owner: z.string().max(120), survey: z.string().max(120), areaSqft: z.number(), widthM: z.number(), depthM: z.number(), address: z.string().max(240) }),
+  docs: z.array(z.string().max(24)).max(16),
+  facts: z.object({ owner: z.string().max(120).optional().default(""), survey: z.string().max(120).optional().default(""), areaSqft: z.number(), widthM: z.number(), depthM: z.number(), address: z.string().max(240) }),
 });
 const SCHEMA = {
   type: "OBJECT",
@@ -34,7 +34,9 @@ export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Bad request" }, { status: 400 });
   const { docs, facts } = parsed.data;
-  const ids = docs.filter((d) => ALLOWED.includes(d)).slice(0, 4);
+  // Ownership papers first: they carry the owner, survey/khasra number and extent the check is about.
+  const PRIORITY = ["deed", "own", "patta", "khasra", "fmb", "ec", "aff", "tax"];
+  const ids = PRIORITY.filter((d) => docs.includes(d) && ALLOWED.includes(d)).slice(0, 3);
   if (!ids.length) return Response.json({ error: "Attach the deed, patta or FMB sketch first" }, { status: 400 });
   try {
     const parts: ({ text: string } | { inline_data: { mime_type: string; data: string } })[] = [];

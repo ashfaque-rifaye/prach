@@ -30,6 +30,12 @@ function saveDisk(key: string, body: string) {
   }
 }
 export const maxDuration = 60;
+// Bundled extracts (public/osm) for the sample areas, served when every mirror is down.
+const BUNDLED = [
+  { file: "velachery.json", lat: 12.979398, lng: 80.217452 },
+  { file: "annanagar.json", lat: 13.087, lng: 80.209079 },
+  { file: "indore.json", lat: 22.752396, lng: 75.894775 },
+];
 const RADIUS_M = 160;
 const cache = new Map<string, { at: number; body: string }>();
 const TTL = 6 * 3600_000;
@@ -81,6 +87,17 @@ export async function GET(req: NextRequest) {
     return new NextResponse(body, { headers: { "content-type": "application/json", "x-cache": "miss" } });
   } catch {
     /* every mirror failed */
+  }
+  // Fall back to an older answer for this cell, then to the bundled extract of a nearby sample area.
+  if (hit) return new NextResponse(hit.body, { headers: { "content-type": "application/json", "x-cache": "stale" } });
+  const near = BUNDLED.find((b) => Math.hypot((b.lat - lat) * 111_000, (b.lng - lng) * 111_000 * Math.cos((lat * Math.PI) / 180)) < 450);
+  if (near) {
+    try {
+      const body = fs.readFileSync(path.join(process.cwd(), "public", "osm", near.file), "utf8");
+      return new NextResponse(body, { headers: { "content-type": "application/json", "x-cache": "bundled" } });
+    } catch {
+      /* not bundled in this deployment */
+    }
   }
   return NextResponse.json({ error: "OpenStreetMap servers are busy. Try again in a moment." }, { status: 503 });
 }
