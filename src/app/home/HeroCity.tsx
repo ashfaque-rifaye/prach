@@ -184,17 +184,15 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
               </motion.div>
             ))}
             {legend.length > 0 && (
-              <ol className="mt-3 space-y-1.5">
-                {legend.map((p, i) => (
-                  <motion.li key={p.id} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.25 + 0.05 * i }} className="flex items-start gap-2.5">
+              <ol className="mt-3 space-y-2">
+                {[...legend].sort((a, b) => (a.status === b.status ? a.n - b.n : a.status === "fail" ? -1 : b.status === "fail" ? 1 : a.status === "review" ? -1 : 1)).filter((p) => p.status !== "pass").slice(0, 3).map((p, i) => (
+                  <motion.li key={p.id} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.25 + 0.06 * i }} className="flex items-start gap-2.5">
                     <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10.5px] font-bold text-white ${p.status === "fail" ? "bg-[#d63c52]" : p.status === "review" ? "bg-[#c98a17]" : "bg-[#2f9e6f]"}`}>{p.n}</span>
                     <span className="min-w-0 leading-tight">
-                      <span className="block text-[12.5px] font-semibold text-[#1f160e]">{p.title}</span>
-                      {p.check && (
-                        <span className="block truncate font-mono text-[10.5px] text-[#6e5c4a]">
-                          {p.check.proposed.replace(/ \(.*\)$/, "")} · {p.check.required.replace(/ \(.*\)$/, "").replace(/;.*$/, "")}
-                        </span>
-                      )}
+                      <span className="block text-[12.5px] font-semibold text-[#1f160e]">
+                        {p.title} <span className={`ml-1 font-mono text-[10px] uppercase tracking-[0.12em] ${p.status === "fail" ? "text-[#d63c52]" : p.status === "review" ? "text-[#b07a10]" : "text-[#23875c]"}`}>{p.status === "review" ? "confirm" : p.status}</span>
+                      </span>
+                      {p.check && <span className="mt-0.5 block text-[11px] leading-snug text-[#5b4a3a]">{p.status === "fail" ? fixFor(p.id) : confirmFor(p.id)}</span>}
                     </span>
                   </motion.li>
                 ))}
@@ -224,25 +222,49 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
   );
 }
 
-/** Pins for the hero: every check, placed where it applies on the model (plan coordinates). */
+/** Labelled callouts for the hero: every check, pinned where it applies, with its reading on the label. */
+const SHORT: Record<string, string> = { coverage: "Ground coverage", fsi: "Floor area ratio", aai: "Airport height", height: "Building height", front: "Front open space", rear: "Rear open space" };
+const cut = (t: string) => t.replace(/ \(.*\)$/, "").replace(/;.*$/, "").replace(/ normally permissible| base$/g, "").trim();
 function rulePins(d: Sample["d"], sb: { front: number; rear: number }) {
   const floors = d.plan.floors.filter((f) => f.use !== "terrace");
-  const top = floors.slice(-1)[0]?.level ?? 0;
   const g = floors[0]?.level ?? 0;
   const W = d.plan.w,
     D = d.plan.d;
-  const at: Record<string, [number, number, number]> = {
-    height: [W * 0.5, D * 0.45, top],
-    front: [W * 0.3, -sb.front / 2, g],
-    rear: [W * 0.6, D + sb.rear / 2, g],
-    fsi: [W * 0.25, D * 0.3, top],
-    coverage: [W * 0.75, D * 0.6, g],
-    aai: [W * 0.7, D * 0.2, top],
+  // spread across the house so the leaders never cross: left column, right column, front, back
+  // all on the ground floor (the roof-off view shows that floor), spread front to back so leaders never cross
+  const at: Record<string, [number, number, number, number]> = {
+    front: [W * 0.3, -sb.front / 2, g, 24],
+    coverage: [W * 0.72, D * 0.3, g, 74],
+    fsi: [W * 0.28, D * 0.5, g, 44],
+    height: [W * 0.22, D * 0.22, g, 18],
+    aai: [W * 0.3, D * 0.86, g, 40],
+    rear: [W * 0.62, D + sb.rear / 2, g, 26],
   };
   const order = ["coverage", "fsi", "aai", "height", "front", "rear"];
   const checks = order.map((id) => d.feas.checks.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c);
   return checks.map((c, i) => {
-    const [x, y, floor] = at[c.id] ?? [W / 2, D / 2, top];
-    return { id: c.id, n: i + 1, status: (c.status === "fail" ? "fail" : c.status === "pass" ? "pass" : "review") as "fail" | "review" | "pass", title: c.title, x, y, floor };
+    const [x, y, floor, lead] = at[c.id] ?? [W / 2, D / 2, top, 40];
+    const status = (c.status === "fail" ? "fail" : c.status === "pass" ? "pass" : "review") as "fail" | "review" | "pass";
+    const label = c.id === "aai" ? "confirm on NOCAS" : `${cut(c.proposed)}  ·  ${cut(c.required)}`;
+    return { id: c.id, n: i + 1, status, title: SHORT[c.id] ?? c.title, label, lead, x, y, floor };
   });
+}
+
+/** One-line fix for a failing hero check. */
+function fixFor(id: string) {
+  return (
+    {
+      coverage: "Fix: open a rear court so the ground floor covers half the plot; Prach offers that layout.",
+      fsi: "Fix: trim the top floor, or take the premium-FAR route.",
+      height: "Fix: lower the parapet to stay inside the cap.",
+      front: "Fix: move the front wall back to the 3 m line.",
+      rear: "Fix: keep 1.5 m clear at the back; no steps in it.",
+      aai: "Fix: file the AAI NOCAS height request.",
+    } as Record<string, string>
+  )[id] ?? "Fix suggested in the project.";
+}
+
+/** What "to confirm" means for a hero check. */
+function confirmFor(id: string) {
+  return ({ fsi: "Above the base FAR: confirm the premium-FAR route with IMC.", aai: "Inside the airport zone: confirm the top height on AAI NOCAS." } as Record<string, string>)[id] ?? "Confirm on site with the officer.";
 }

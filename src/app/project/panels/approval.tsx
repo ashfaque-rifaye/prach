@@ -1,5 +1,6 @@
 "use client";
 
+import { getSession } from "@/lib/auth/session";
 import { DocCheck } from "../DocCheck";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import QRCode from "qrcode";
@@ -239,7 +240,7 @@ export function ApprovalPanel({ state, d, update, say }: { state: ProjectState; 
     const hash = (await sha256(JSON.stringify({ p: state.proposal, plan: d.plan.floors.map((f) => f.rooms) }))).slice(0, 12);
     const a: Application = { id, routeId: r.id, authority: r.authority.id, submittedAt: Date.now(), day: 0, signedBy: signer, paid: false, query: queryText && r.id !== "tn-self" ? { answered: false, text: queryText } : undefined, docs, log: [{ day: 0, text: `Filed on ${r.authority.portal.name} · e-signed by ${signer} · drawing hash ${hash}` }] };
     update((s) => ({ ...s, application: a }));
-    saveFiling({ id, filedAt: Date.now(), state: { ...state, application: a }, status: "submitted", inspection: {}, decisions: [{ at: Date.now(), by: signer, action: "note", text: `Filed with ${r.authority.short} · ${r.title}` }] });
+    saveFiling({ id, userId: getSession()?.id, filedAt: Date.now(), state: { ...state, application: a }, status: "submitted", inspection: {}, decisions: [{ at: Date.now(), by: signer, action: "note", text: `Filed with ${r.authority.short} · ${r.title}` }] });
     say(`Application ${id} filed. It is now on the ${r.authority.short} review desk.`);
   };
 

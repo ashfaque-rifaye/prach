@@ -605,8 +605,23 @@ select.field {
   box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.45);
 }
 .twin-pin-fail { background: #d63c52; }
+.twin-pin-lab { width: 0; height: 0; border: 0; box-shadow: none; background: none !important; position: relative; cursor: default; }
+.twin-pin-lab .pl { position: absolute; left: 0; bottom: -4px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
+.twin-pin-lab .pl-card { display: flex; align-items: center; gap: 7px; padding: 4px 10px 4px 4px; border-radius: 999px; background: rgba(255, 250, 242, 0.94); box-shadow: 0 10px 24px -10px rgba(40, 20, 5, 0.55), inset 0 0 0 1.5px var(--pc); white-space: nowrap; text-align: left; backdrop-filter: blur(6px); }
+.twin-pin-lab .pl-card b { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--pc); color: #fff; font: 700 11px/1 var(--font-geist-sans), system-ui; }
+.twin-pin-lab .pl-card em { display: block; font: 700 11.5px/1.1 var(--font-geist-sans), system-ui; font-style: normal; color: #15100b; letter-spacing: -0.01em; }
+.twin-pin-lab .pl-card small { display: block; margin-top: 1px; font: 600 10px/1.1 var(--font-geist-mono), monospace; color: var(--pc); }
+.twin-pin-lab .pl-line { display: block; width: 1.5px; height: var(--lead, 36px); background: linear-gradient(to bottom, var(--pc), rgba(21, 16, 11, 0.25)); }
+.twin-pin-lab .pl-dot { display: block; width: 10px; height: 10px; border-radius: 50%; background: var(--pc); box-shadow: 0 0 0 2.5px #fffaf2, 0 0 0 6px color-mix(in srgb, var(--pc) 30%, transparent); animation: pl-pulse 1.8s ease-in-out infinite; }
+@keyframes pl-pulse { 50% { box-shadow: 0 0 0 2.5px #fffaf2, 0 0 0 10px color-mix(in srgb, var(--pc) 10%, transparent); } }
+.twin-pin-lab.twin-pin-fail { --pc: #d63c52; }
+.twin-pin-lab.twin-pin-review { --pc: #c07f0c; }
+.twin-pin-lab.twin-pin-pass { --pc: #23875c; }
+
 .twin-pin-review { background: #c98a17; }
 .twin-pin-pass { background: #2f9e6f; }
+.map-dim-label { text-shadow: 0 0 3px rgba(0,0,0,.9), 0 1px 8px rgba(0,0,0,.8); letter-spacing: .01em; font-family: var(--font-geist-mono), monospace !important; }
+.map-corner-label { text-shadow: 0 0 3px rgba(0,0,0,.95), 0 1px 6px rgba(0,0,0,.8); font-family: var(--font-geist-mono), monospace !important; white-space: nowrap; }
 .map-side-label {
   background: rgba(27, 26, 23, 0.78);
   padding: 3px 7px;
@@ -673,3 +688,4 @@ select.field {
 .ai-star { display: inline-block; background: linear-gradient(110deg, #e0734a, #f3a957, #ff8fa3); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 800; }
 @keyframes ai-shimmer { from { background-position: 0% 0; } to { background-position: 220% 0; } }
 @media (prefers-reduced-motion: reduce) { .ai-mark { animation: none; } }
+@keyframes radar-sweep { to { transform: rotate(360deg); } }

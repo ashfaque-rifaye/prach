@@ -29,6 +29,8 @@ export interface Filing {
   measuredRoadM?: number;
   decisions: Decision[];
   sample?: boolean;
+  /** Who filed it (demo session id). */
+  userId?: string;
 }
 
 const KEY = "prach-filings-v1";

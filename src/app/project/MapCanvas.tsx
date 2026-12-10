@@ -39,6 +39,7 @@ export function MapCanvas({
   const halo = useRef<google.maps.Polygon | null>(null);
   const handles = useRef<google.maps.Marker[]>([]);
   const sideLabels = useRef<google.maps.Marker[]>([]);
+  const dimLines = useRef<google.maps.Polyline[]>([]);
   const osmLayer = useRef<google.maps.Polygon[]>([]);
   const cb = useRef({ onPin, onCorners, mode });
   const fitted = useRef("");
@@ -56,8 +57,10 @@ export function MapCanvas({
         if (dead || !el.current) return;
         g.current = gm;
         map.current = new gm.Map(el.current, {
-          center: pin ?? { lat: 13.0827, lng: 80.2707 },
+          center: pin ?? { lat: 22.7196, lng: 75.8577 }, // Indore
           zoom: pin ? 19 : 12,
+          // let people zoom in past the photo's native detail to place corners precisely
+          maxZoom: 23,
           mapTypeId: "satellite",
           tilt: 0,
           heading: 0,
@@ -122,8 +125,10 @@ export function MapCanvas({
     const clear = () => {
       handles.current.forEach((h) => h.setMap(null));
       sideLabels.current.forEach((h) => h.setMap(null));
+      dimLines.current.forEach((h) => h.setMap(null));
       handles.current = [];
       sideLabels.current = [];
+      dimLines.current = [];
     };
     if (!corners || mode === "pin") {
       poly.current?.setMap(null);
@@ -209,15 +214,35 @@ export function MapCanvas({
       const dx = (mLng - cLng) * k,
         dy = mLat - cLat;
       const dl = Math.hypot(dx, dy) || 1;
-      const out = 3.2 / 111320; // ~3 m outward
-      const mid = { lat: mLat + (dy / dl) * out, lng: mLng + ((dx / dl) * out) / k };
+      const M = 111320;
+      const along = (q: LatLng, metres: number) => ({ lat: q.lat + (dy / dl) * (metres / M), lng: q.lng + ((dx / dl) * (metres / M)) / k });
+      // architect-style dimension line: offset 1.6 m outside the edge, with end ticks; the length sits on it as text
+      const a1 = along(a, 1.6), b1 = along(b, 1.6);
+      const line = { strokeColor: "#ffffff", strokeOpacity: 0.95, strokeWeight: 1.5, clickable: false, zIndex: 4 };
+      dimLines.current.push(new gm.Polyline({ ...line, map: m, path: [a1, b1] }));
+      dimLines.current.push(new gm.Polyline({ ...line, map: m, path: [along(a, 0.6), along(a, 2.4)] }));
+      dimLines.current.push(new gm.Polyline({ ...line, map: m, path: [along(b, 0.6), along(b, 2.4)] }));
+      const mid = along({ lat: mLat, lng: mLng }, 3.4);
       sideLabels.current.push(
         new gm.Marker({
           map: m,
           position: mid,
           clickable: false,
           icon: { path: gm.SymbolPath.CIRCLE, scale: 0 },
-          label: { text: `${lens[i].toFixed(2)} m`, color: "#ffffff", fontSize: "13px", fontWeight: "700", className: "map-side-label" },
+          label: { text: `${lens[i].toFixed(2)} m`, color: "#ffffff", fontSize: "13px", fontWeight: "700", className: "map-dim-label" },
+          zIndex: 7,
+        }),
+      );
+      // the corner's letter (its GPS point is listed in the panel), diagonally outside the plot
+      const ox = (a.lng - cLng) * k, oy = a.lat - cLat;
+      const ol = Math.hypot(ox, oy) || 1;
+      sideLabels.current.push(
+        new gm.Marker({
+          map: m,
+          position: { lat: a.lat + (oy / ol) * (2.6 / M), lng: a.lng + ((ox / ol) * (2.6 / M)) / k },
+          clickable: false,
+          icon: { path: gm.SymbolPath.CIRCLE, scale: 0 },
+          label: { text: "ABCD"[i], color: "#ffe2d3", fontSize: "12px", fontWeight: "600", className: "map-corner-label" },
           zIndex: 7,
         }),
       );

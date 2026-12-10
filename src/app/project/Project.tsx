@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { Icon3D, Logo, type Icon3DName } from "@/components/Icon3D";
+import { UserChip } from "@/components/UserChip";
+import { userKey } from "@/lib/auth/session";
 import { Coach } from "./Coach";
 import { ArrowLeft, ArrowRight, LoaderCircle } from "lucide-react";
 import { parseOverpass, readSite, type OsmData } from "@/lib/site/osm";
@@ -37,16 +39,17 @@ export const STEPS: { id: StepId; n: number; title: string; short: string; icon:
   { id: "submit", n: 7, title: "Submit for approval", short: "Approval", icon: "submit", desc: "The right office, its form, documents, fees and tracking.", tour: "Prach picks the right office and route, fills its form, lists documents and fees, and tracks the file while the officer reviews it on their desk." },
 ];
 
-const KEY = "prach-project-v2";
+// Saved work belongs to the signed-in user.
+const projectKey = () => userKey("prach-project-v2");
 
 function loadSaved(): { state: ProjectState | null; step: StepId } {
   try {
     // "Start a project" from the homepage always begins fresh, at the user's own pin.
     if (new URLSearchParams(window.location.search).has("new")) {
-      localStorage.removeItem(KEY);
+      localStorage.removeItem(projectKey());
       return { state: null, step: "pin" };
     }
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(projectKey());
     if (!raw) return { state: null, step: "pin" };
     const j = JSON.parse(raw) as { state: ProjectState; step: StepId };
     if (j.state?.v !== 2) return { state: null, step: "pin" };
@@ -94,7 +97,7 @@ export default function Project() {
   // persist
   useEffect(() => {
     try {
-      if (state) localStorage.setItem(KEY, JSON.stringify({ state, step }));
+      if (state) localStorage.setItem(projectKey(), JSON.stringify({ state, step }));
     } catch {
       /* private mode: fine */
     }
@@ -228,7 +231,7 @@ export default function Project() {
   }, []);
   const newProject = () => {
     try {
-      localStorage.removeItem(KEY);
+      localStorage.removeItem(projectKey());
     } catch {}
     setState(null);
     setOsm(null);
@@ -354,8 +357,8 @@ export default function Project() {
           <button onClick={startTour} className="p-btn h-9 text-[12.5px]">
             <Icon3D name="tour" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">Guide</span>
           </button>
-          <Link href="/authority" className="p-btn h-9 text-[12.5px]">
-            <Icon3D name="officer" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">Officer desk</span>
+          <Link href="/projects" className="p-btn h-9 text-[12.5px]">
+            <Icon3D name="plan" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">My projects</span>
           </Link>
           <Link href="/studio" className="p-btn h-9 text-[12.5px]">
             <Icon3D name="city" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">City 3D</span>
@@ -363,7 +366,7 @@ export default function Project() {
           {state && (
             <button
               onClick={() => {
-                localStorage.removeItem(KEY);
+                localStorage.removeItem(projectKey());
                 setState(null);
                 setOsm(null);
                 setStep("pin");
@@ -375,6 +378,7 @@ export default function Project() {
             </button>
           )}
         </div>
+        <UserChip compact />
       </header>
 
       <main className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3 lg:flex-row">

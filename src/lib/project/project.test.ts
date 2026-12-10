@@ -56,7 +56,7 @@ describe("planner", () => {
 describe("hero projects", () => {
   for (const place of PLACES) {
     it(`${place.id}: site, rules, plans and route`, () => {
-      const site = readSite(place.at, load(place.id), place.plot);
+      const site = readSite(place.at, load(place.osm.replace(/^\/osm\/|\.json$/g, "")), place.plot);
       const s = initialProject({ place, address: place.address, pin: place.at, site });
       const d = derive(s);
       expect(d.measure.areaM2).toBeGreaterThan(100);

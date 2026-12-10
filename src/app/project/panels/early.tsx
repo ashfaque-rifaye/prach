@@ -189,6 +189,7 @@ export function FramePanel({ state, d, update }: { state: ProjectState; d: Deriv
           ))}
         </div>
       </div>
+      <CornerGps corners={state.corners} onMove={(corners) => update((s) => refreshPlans({ ...s, corners, confirmed: false }))} />
       <button data-coach="confirm" onClick={() => update((s) => ({ ...s, confirmed: !s.confirmed }))} className={`p-card flex w-full items-center gap-3 p-4 text-left transition ${state.confirmed ? "ring-2 ring-[var(--p-pass)]" : ""}`}>
         <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md border-2 ${state.confirmed ? "border-[var(--p-pass)] bg-[var(--p-pass)] text-white" : "border-[var(--p-faint)]"}`}>{state.confirmed && <Check size={14} />}</span>
         <span className="text-[13px] leading-snug">
@@ -416,5 +417,86 @@ export function SitePanel({ state, d, osm, view, setView, update }: { state: Pro
         </More>
       </div>
     </>
+  );
+}
+
+/**
+ * The plot's four corners as GPS points (WGS 84). A sale deed records one
+ * geo-tagged point; land-record parcel maps (ULPIN / Bhu-Aadhar, NAKSHA,
+ * SVAMITVA) store every vertex. Prach keeps all four and exports them.
+ * Phone GPS is good to 3–5 m, so a DGPS survey is the legal answer; these
+ * corners come from the satellite photo the user aligned them on.
+ */
+function CornerGps({ corners, onMove }: { corners: ProjectState["corners"]; onMove: (c: ProjectState["corners"]) => void }) {
+  const [copied, setCopied] = useState(false);
+  const [sel, setSel] = useState(0);
+  // Google's photo stops at zoom 20 here (about 15 cm a pixel): nudge a corner 10 cm at a time for the last bit.
+  const nudge = (east: number, north: number) => {
+    const c = corners[sel];
+    const k = Math.cos((c.lat * Math.PI) / 180);
+    const next = [...corners] as ProjectState["corners"];
+    next[sel] = { lat: c.lat + north / 111320, lng: c.lng + east / (111320 * k) };
+    onMove(next);
+  };
+  const names = ["A · front left", "B · front right", "C · rear right", "D · rear left"];
+  const geo = () =>
+    JSON.stringify({
+      type: "Feature",
+      properties: { name: "Plot boundary (Prach)", crs: "WGS 84", source: "aligned on satellite imagery; confirm with DGPS survey" },
+      geometry: { type: "Polygon", coordinates: [[...corners, corners[0]].map((c) => [+c.lng.toFixed(7), +c.lat.toFixed(7)])] },
+    });
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([geo()], { type: "application/geo+json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "plot-corners.geojson";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  return (
+    <div className="p-card p-4">
+      <div className="flex items-center justify-between">
+        <p className="flex items-center gap-2 text-[13px] font-semibold">
+          <Crosshair size={15} className="text-[var(--p-accent)]" /> Corner GPS · WGS 84
+        </p>
+        <span className="rounded-full bg-[var(--p-sunk)] px-2 py-0.5 font-mono text-[10px] text-[var(--p-muted)]">ULPIN-ready</span>
+      </div>
+      <ol className="mt-2.5 space-y-1.5">
+        {corners.map((c, i) => (
+          <li key={i} onClick={() => setSel(i)} className={`flex cursor-pointer items-baseline justify-between gap-2 rounded-md border-b border-dashed border-[var(--p-line)] px-1 pb-1.5 last:border-0 ${sel === i ? "bg-[var(--p-sunk)]" : ""}`}>
+            <span className="text-[11.5px] text-[var(--p-muted)]">{names[i]}</span>
+            <span className="font-mono text-[12px] font-semibold">
+              {c.lat.toFixed(6)}, {c.lng.toFixed(6)}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-3 flex items-center gap-2">
+        <span className="text-[11.5px] text-[var(--p-muted)]">Nudge {"ABCD"[sel]} by 10 cm</span>
+        <div className="ml-auto flex gap-1">
+          {([["←", -0.1, 0], ["↑", 0, 0.1], ["↓", 0, -0.1], ["→", 0.1, 0]] as const).map(([l, e, n]) => (
+            <button key={l} onClick={() => nudge(e, n)} className="p-btn h-8 w-8 justify-center p-0 text-[13px]" aria-label={`Move corner ${"ABCD"[sel]} ${l}`}>
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="mt-2 flex gap-2">
+        <button
+          onClick={() => {
+            navigator.clipboard?.writeText(corners.map((c, i) => `${"ABCD"[i]} ${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`).join("\n"));
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1500);
+          }}
+          className="p-btn h-8 flex-1 text-[12px]"
+        >
+          {copied ? "Copied" : "Copy corners"}
+        </button>
+        <button onClick={download} className="p-btn h-8 flex-1 text-[12px]">
+          GeoJSON for the survey
+        </button>
+      </div>
+      <p className="mt-2 text-[11px] leading-snug text-[var(--p-muted)]">Deeds keep one geo-tagged point (TN since Oct 2023, MP SAMPADA 2.0). Parcel maps keep every corner. Phone GPS is ±3–5 m; a licensed DGPS survey settles disputes.</p>
+    </div>
   );
 }

@@ -118,7 +118,7 @@ function DotField() {
 function TimeBars() {
   const rows: { label: string; note: string; from: number; to: number; tone: string }[] = [
     { label: "Regular permit", note: "30 – 75 days, before any building starts", from: 30, to: 75, tone: "bg-[#1f160e]" },
-    { label: "TN self-certified", note: "Same day, but no completion check", from: 0, to: 1, tone: "bg-[var(--p-review)]" },
+    { label: "Fast-track (IMC ABPAS · TN self-cert)", note: "48 hours to a day, but no completion check", from: 0, to: 2, tone: "bg-[var(--p-review)]" },
     { label: "Prach pre-check", note: "Minutes, and the as-built walk-around after", from: 0, to: 0.6, tone: "bg-[var(--p-pass)]" },
   ];
   return (
@@ -135,12 +135,12 @@ function TimeBars() {
           <div key={r.label}>
             <div className="flex items-baseline justify-between text-[12.5px]">
               <span className="font-semibold">{r.label}</span>
-              <span className="font-mono text-[10.5px] text-[var(--p-muted)]">{r.to >= 30 ? `${r.from}–${r.to} d` : r.to >= 1 ? "1 d" : "< 1 h"}</span>
+              <span className="font-mono text-[10.5px] text-[var(--p-muted)]">{r.to >= 30 ? `${r.from}–${r.to} d` : r.to >= 1 ? `≤ ${r.to} d` : "< 1 h"}</span>
             </div>
-            <div className="relative mt-1.5 h-2.5 rounded-full bg-[rgba(90,55,20,.1)]">
+            <div className="relative mt-1.5 h-2.5 overflow-hidden rounded-full bg-[rgba(90,55,20,.1)]">
               <motion.span
                 initial={{ width: 0 }}
-                whileInView={{ width: `${Math.max(1.5, (r.to / 80) * 100)}%` }}
+                whileInView={{ width: `${Math.max(1.5, ((r.to - r.from) / 80) * 100)}%` }}
                 viewport={view}
                 transition={{ delay: 0.2 + i * 0.15, duration: 1, ease: [0.16, 1, 0.3, 1] }}
                 className={`absolute inset-y-0 rounded-full ${r.tone}`}

@@ -18,7 +18,7 @@ export function TabBar() {
   const path = usePathname();
   // The studio is a full-screen canvas with its own navigation.
   const active = TABS.findLast((t) => (t.href === "/" ? path === "/" : path.startsWith(t.href)) || (t.href === "/memos" && path.startsWith("/memo/")));
-  if (path === "/" || path.startsWith("/studio") || path.startsWith("/project") || path.startsWith("/authority")) return null;
+  if (path === "/" || path.startsWith("/studio") || path.startsWith("/project") || path.startsWith("/authority") || path.startsWith("/login") || path.startsWith("/projects")) return null;
   return (
     <nav className="no-print fixed inset-x-0 bottom-0 z-50 flex justify-center px-4 pb-[max(14px,env(safe-area-inset-bottom))]">
       <div className="glass glass-strong glass-pill flex items-center gap-1 p-1.5">

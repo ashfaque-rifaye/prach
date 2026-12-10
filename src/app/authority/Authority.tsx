@@ -1,5 +1,7 @@
 "use client";
 
+import { UserChip } from "@/components/UserChip";
+import { getSession } from "@/lib/auth/session";
 import { Icon3D } from "@/components/Icon3D";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -62,7 +64,7 @@ const ago = (t: number) => {
 
 export default function Authority() {
   const filings = useFilings();
-  const [desk, setDesk] = useState<"all" | "gcc" | "cmda" | "dtcp" | "imc">("all");
+  const [desk, setDesk] = useState<"all" | "gcc" | "cmda" | "dtcp" | "imc">(() => (getSession()?.city === "Indore" ? "imc" : "all"));
   const [sel, setSel] = useState<string | null>(() => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("app")));
   const [loading, setLoading] = useState(false);
   const list = filings.filter((f) => desk === "all" || f.state.application?.authority === desk);
@@ -73,7 +75,7 @@ export default function Authority() {
   useEffect(() => {
     if (!current || current.status !== "submitted" || opened.current.has(current.id)) return;
     opened.current.add(current.id);
-    decide(current.id, { by: "Scrutiny officer", action: "opened", text: "File opened for scrutiny" }, "in-review");
+    decide(current.id, { by: officerName(), action: "opened", text: "File opened for scrutiny" }, "in-review");
   }, [current]);
 
   return (
@@ -87,9 +89,7 @@ export default function Authority() {
         <div className="ml-auto hidden md:block">
           <Seg small value={desk} options={[["all", "All desks"], ["gcc", "GCC"], ["cmda", "CMDA"], ["dtcp", "DTCP"], ["imc", "IMC Indore"]]} onChange={setDesk} />
         </div>
-        <Link href="/project" className="p-btn h-9 text-[12.5px]">
-          <Icon3D name="logo" size={20} className="-my-1 -ml-1" /> Applicant view
-        </Link>
+        <UserChip />
       </header>
 
       <main className="p-scroll flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
@@ -274,7 +274,7 @@ function Review({ f }: { f: Filing }) {
                     disabled={done}
                     onChange={(e) => {
                       updateFiling(f.id, (x) => ({ ...x, inspection: { ...x.inspection, [k]: e.target.checked } }));
-                      if (e.target.checked) decide(f.id, { by: "Building inspector", action: "inspected", text: label });
+                      if (e.target.checked) decide(f.id, { by: officerName(), action: "inspected", text: label });
                     }}
                   />
                   {label}
@@ -342,7 +342,7 @@ function Review({ f }: { f: Filing }) {
               className="p-btn w-full justify-center"
               disabled={!note.trim()}
               onClick={() => {
-                decide(f.id, { by: "Scrutiny officer", action: "query", text: note.trim() }, "query");
+                decide(f.id, { by: officerName(), action: "query", text: note.trim() }, "query");
                 setNote("");
               }}
             >
@@ -356,11 +356,11 @@ function Review({ f }: { f: Filing }) {
             <button
               className="p-btn p-btn-primary w-full justify-center"
               disabled={fails.length > 0 && !override}
-              onClick={() => decide(f.id, { by: "Executive Engineer", action: "approved", text: `Planning permission and building permit issued${override ? " (officer override recorded)" : ""}. Fees: ${inr(route.fees.reduce((a, x) => a + (x.amount ?? 0), 0))} known items.` }, "approved")}
+              onClick={() => decide(f.id, { by: officerName(), action: "approved", text: `Planning permission and building permit issued${override ? " (officer override recorded)" : ""}. Fees: ${inr(route.fees.reduce((a, x) => a + (x.amount ?? 0), 0))} known items.` }, "approved")}
             >
               <PenLine size={15} /> Approve and sign the permit
             </button>
-            <button className="p-btn w-full justify-center text-[var(--p-fail)]" disabled={!note.trim()} onClick={() => decide(f.id, { by: "Executive Engineer", action: "rejected", text: note.trim() }, "rejected")}>
+            <button className="p-btn w-full justify-center text-[var(--p-fail)]" disabled={!note.trim()} onClick={() => decide(f.id, { by: officerName(), action: "rejected", text: note.trim() }, "rejected")}>
               <CircleX size={15} /> Reject
             </button>
           </>
@@ -500,4 +500,10 @@ function Model({ s, d }: { s: ProjectState; d: ReturnType<typeof derive> }) {
       )}
     </div>
   );
+}
+
+/** The signed-in officer, for the file's decision log. */
+function officerName() {
+  const s = getSession();
+  return s ? `${s.name}, ${s.org.split(" · ")[0]}` : "Scrutiny officer";
 }

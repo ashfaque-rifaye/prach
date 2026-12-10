@@ -1,0 +1,56 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { ArrowRight } from "lucide-react";
+import { Icon3D, Logo } from "./Icon3D";
+import { DEMO_USERS, signIn, useSession, type Role } from "@/lib/auth/session";
+
+/**
+ * Shows its children only to a signed-in user with the right role. The
+ * guided demo (?demo=1 or the demo director) signs in as the demo person
+ * for that desk so the film never stops at a login screen.
+ */
+export function RoleGate({ role, children }: { role: Role; children: React.ReactNode }) {
+  const s = useSession();
+  const path = usePathname();
+  const [demo, setDemo] = useState(false);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const isDemo = q.has("demo") || !!(window as unknown as { __prachDemo?: boolean }).__prachDemo;
+    if (isDemo && (!s || s.role !== role)) {
+      signIn(role, role === "officer" ? "9425000007" : "9826012345");
+    }
+    const t = window.setTimeout(() => setDemo(isDemo), 0);
+    return () => window.clearTimeout(t);
+  }, [s, role]);
+
+  if (s === undefined) return null;
+  if (s && s.role === role) return <>{children}</>;
+  if (demo) return null;
+  const next = typeof window !== "undefined" ? path + window.location.search : path;
+  const other = s && s.role !== role;
+  return (
+    <div className="proj -mb-36 -mt-[max(18px,env(safe-area-inset-top))] ml-[calc(50%-50vw)] grid min-h-[100svh] w-screen place-items-center px-6">
+      <div className="w-full max-w-[420px] text-center">
+        <Link href="/" className="inline-flex items-center gap-2 text-[15px] font-semibold">
+          <Logo size={30} /> Prach
+        </Link>
+        <div className="mx-auto mt-8 grid h-20 w-20 place-items-center rounded-3xl bg-white/80 ring-1 ring-black/5">
+          <Icon3D name={role === "officer" ? "authority" : "owners"} size={58} />
+        </div>
+        <h1 className="mt-5 font-serif text-[38px] leading-none">{role === "officer" ? "Officer desk" : "Your projects"}</h1>
+        <p className="mt-2 text-[14px] text-[var(--p-muted)]">
+          {other ? `You're signed in as ${s?.name} (${s?.role === "officer" ? "officer" : "applicant"}). This desk is for ${role === "officer" ? "building officers" : "owners and architects"}.` : `Log in as ${role === "officer" ? "a building officer" : "an owner or architect"} to continue.`}
+        </p>
+        <Link href={`/login?role=${role}&next=${encodeURIComponent(next)}`} className="p-btn p-btn-primary mt-6 h-12 w-full text-[14px]">
+          Log in as {DEMO_USERS[role].name.split(" ").slice(0, 2).join(" ")} <ArrowRight size={15} />
+        </Link>
+        <Link href="/" className="mt-3 block text-[13px] text-[var(--p-muted)]">
+          Back to home
+        </Link>
+      </div>
+    </div>
+  );
+}

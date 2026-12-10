@@ -108,6 +108,10 @@ export interface Pin {
   x: number;
   y: number;
   floor: number; // -1 = site level
+  /** Optional short reading ("75% · max 50%"): the pin becomes a labelled callout with a leader line. */
+  label?: string;
+  /** Leader length in px for a labelled callout. */
+  lead?: number;
   plot?: boolean;
 }
 
@@ -444,7 +448,7 @@ export class TwinScene {
     });
     for (const { el } of items) {
       // Room callouts are a zero-size anchor; the visible text sits in the first child.
-      const r = (el.classList.contains("twin-room") && el.firstElementChild ? el.firstElementChild : el).getBoundingClientRect();
+      const r = ((el.classList.contains("twin-room") || el.classList.contains("twin-pin-lab")) && el.firstElementChild ? (el.querySelector(".pl-card") ?? el.firstElementChild) : el).getBoundingClientRect();
       if (r.width === 0) continue;
       const off = r.right < host.left || r.left > host.right || r.bottom < host.top || r.top > host.bottom;
       const hit = taken.some((t) => r.left < t.right + 3 && r.right > t.left - 3 && r.top < t.bottom + 2 && r.bottom > t.top - 2);
@@ -1228,9 +1232,17 @@ export class TwinScene {
       const y = p.floor < 0 ? 0.4 : (fp?.base ?? 0) + 1.6;
       const pos = p.plot ? this.P(p.x, p.y, y) : this.B(p.x, p.y, y);
       const el = document.createElement("button");
-      el.className = `twin-pin twin-pin-${p.status}`;
-      el.textContent = String(p.n);
       el.title = p.title;
+      if (p.label) {
+        el.className = `twin-pin twin-pin-${p.status} twin-pin-lab`;
+        el.style.setProperty("--lead", `${p.lead ?? 36}px`);
+        const esc = (t: string) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] ?? c);
+        const mark = p.status === "pass" ? "✓" : p.status === "fail" ? "✕" : "!";
+        el.innerHTML = `<div class="pl"><span class="pl-card"><b>${p.n}</b><span><em>${esc(p.title)}</em><small>${mark} ${esc(p.label)}</small></span></span><i class="pl-line"></i><i class="pl-dot"></i></div>`;
+      } else {
+        el.className = `twin-pin twin-pin-${p.status}`;
+        el.textContent = String(p.n);
+      }
       const o = new CSS2DObject(el);
       o.position.copy(pos);
       o.userData.floor = p.floor;
@@ -1287,7 +1299,7 @@ export class TwinScene {
       // from across the road, square to the frontage and a little above it
       hero: [new THREE.Vector3(this.W * 0.3, top + R * 0.72, -R * 1.75), new THREE.Vector3(0, top * 0.3, 0)],
       // high over the road, square to the plot: front strip, house and rear strip all in view
-      survey: [new THREE.Vector3(this.W * 0.25, top + R * 1.35, -R * 1.2), new THREE.Vector3(0, top * 0.2, this.D * 0.05)],
+      survey: [new THREE.Vector3(this.W * 0.22, top + R * 1.12, -R * 0.98), new THREE.Vector3(0, top * 0.2, this.D * 0.05)],
     };
     const [pos, look] = presets[name];
     const fov = name === "street" ? 60 : 38;

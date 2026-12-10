@@ -1,29 +1,33 @@
 "use client";
 
 import { Icon3D } from "@/components/Icon3D";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/react";
-import { ArrowRight, BadgeCheck, Check, CircleAlert, MapPin, TriangleAlert } from "lucide-react";
+import { ArrowRight, BadgeCheck, MapPin, Sparkles } from "lucide-react";
 import { FloorSvg } from "../project/PlanSheet";
+import { toXY } from "@/lib/site/osm";
+import { nearestAerodrome } from "@/lib/site/geo";
 import type { Sample } from "./useSample";
 
 /**
- * The reel: one pinned glass stage that changes scene as you scroll — the
- * whole journey from address to permit, using the project's real numbers and
- * its AI renders.
+ * The reel: one pinned stage that changes scene as you scroll — the whole
+ * journey from address to permit on the Indore sample, with its real numbers.
+ * The steps sit on the left as a live timeline (no cards); the stage on the right.
  */
 
 const SCENES = [
-  { n: "01", title: "Pin the address", body: "Type the client's address or tap the satellite map. No globe — straight to the plot.", step: "pin" },
-  { n: "02", title: "Frame the plot", body: "Drag four corners onto the boundary stones. Sides and area update live; the customer confirms.", step: "frame" },
-  { n: "03", title: "Read 100 m around", body: "Streets and widths, neighbours, parks, the airport and the coast — and exactly how much the rules let you build.", step: "site" },
-  { n: "04", title: "Plan the building", body: "Floor plans that fit the plot and the rules. Drag walls in place, or bring your architect's PDF or CAD.", step: "plan" },
-  { n: "05", title: "3D render → photoreal", body: "The roof-off model on its street, then the same frame as a photograph. Walk in, play the build, export to Autodesk.", step: "3d" },
-  { n: "06", title: "Check every rule", body: "Pass, fail or confirm — each one pinned on the model with the clause and a one-click fix.", step: "rules" },
-  { n: "07", title: "File, track, approve", body: "The right office and route, its form, documents and fees. The officer reviews live; the permit carries a QR.", step: "approval" },
+  { n: "01", title: "Pin the address", body: "Type the address or tap the satellite map. No globe — straight to the plot, with its GPS point.", step: "pin", icon: "pin" },
+  { n: "02", title: "Frame the plot", body: "Drag four corners onto the boundary. Each corner keeps its latitude and longitude, ready for the land record's parcel map.", step: "frame", icon: "frame" },
+  { n: "03", title: "Read 100 m around", body: "Every building, street and width within 100 m, the airport's height zone, and exactly what the rules let you build.", step: "site", icon: "site" },
+  { n: "04", title: "Plan with AI", body: "Describe the family; Prach drafts rule-safe layouts. Or drop your architect's PDF and Gemini reads it into rooms you can edit.", step: "plan", icon: "plan" },
+  { n: "05", title: "3D, then photoreal", body: "The roof-off model on its real street, then the same frame as a photograph. Walk in, play the build, export.", step: "3d", icon: "twin" },
+  { n: "06", title: "Check every rule", body: "Pass, fail or confirm — pinned on the house with its clause and a one-click fix.", step: "rules", icon: "rules" },
+  { n: "07", title: "File, track, approve", body: "The right office and route, its form, documents and fees. The officer reviews live; the permit carries a QR.", step: "approval", icon: "submit" },
 ] as const;
+
+const ACC = "#e8501e";
 
 export function StoryReel({ sample }: { sample: Sample | null }) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -35,181 +39,402 @@ export function StoryReel({ sample }: { sample: Sample | null }) {
     setI(Math.floor(x));
     setLocal(x - Math.floor(x));
   });
-  const S = SCENES[i];
+  const jump = (k: number) => {
+    const el = wrap.current;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top + window.scrollY;
+    window.scrollTo({ top: top + ((k + 0.15) / SCENES.length) * (el.offsetHeight - window.innerHeight), behavior: "smooth" });
+  };
   return (
     <section id="story" ref={wrap} className="relative" style={{ height: `${SCENES.length * 90 + 60}vh` }}>
-      <div className="sticky top-0 flex h-[100svh] flex-col justify-center px-4 py-20 md:px-10">
-        <div className="mx-auto grid w-full max-w-[1240px] items-center gap-6 md:grid-cols-[140px_1fr_320px]">
-          {/* numbers */}
-          <ol className="hidden space-y-1 md:block">
-            {SCENES.map((x, k) => (
-              <li key={x.n} className={`font-serif leading-none transition-all duration-500 ${k === i ? "text-[64px] text-[var(--p-accent)]" : "text-[22px] text-[var(--p-faint)]"}`}>
-                {x.n}
-              </li>
-            ))}
-          </ol>
-
-          {/* stage */}
-          <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[30px] bg-[#e9e2d6] shadow-[0_40px_120px_-40px_rgba(60,40,20,.55)] ring-1 ring-black/5">
-            <AnimatePresence mode="sync">
-              <motion.div key={i} className="absolute inset-0" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.98 }} transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}>
-                <Scene k={i} t={local} sample={sample} />
-              </motion.div>
-            </AnimatePresence>
-            <div className="pointer-events-none absolute inset-0 rounded-[30px] ring-1 ring-inset ring-white/50" />
+      <div className="sticky top-0 flex h-[100svh] flex-col justify-center px-4 pb-8 pt-20 md:px-10">
+        <div className="mx-auto grid w-full max-w-[1280px] items-center gap-8 md:grid-cols-[300px_1fr]">
+          {/* timeline: every step, the live one opens */}
+          <div className="relative hidden md:block">
+            <p className="mb-4 font-mono text-[11px] uppercase tracking-[0.22em] text-[var(--p-muted)]">How it works · Indore sample</p>
+            <ol className="relative">
+              <span className="absolute bottom-2 left-[13px] top-2 w-px bg-[#1f160e]/12" />
+              <span className="absolute left-[13px] top-2 w-[2px] rounded-full" style={{ height: `calc(${((i + local) / SCENES.length) * 100}% - 8px)`, background: `linear-gradient(${ACC}, #ffb020)` }} />
+              {SCENES.map((x, k) => {
+                const on = k === i;
+                return (
+                  <li key={x.n} className="relative pl-10">
+                    <button onClick={() => jump(k)} className="group flex w-full items-center gap-3 py-1.5 text-left">
+                      <span className={`absolute left-0 grid h-[27px] w-[27px] place-items-center rounded-full font-mono text-[10.5px] font-semibold transition-all duration-300 ${on ? "scale-110 text-white shadow-[0_6px_18px_-6px_rgba(232,80,30,.8)]" : k < i ? "bg-[#1f160e] text-white" : "bg-[var(--p-bg,#f3ece1)] text-[#1f160e]/50 ring-1 ring-[#1f160e]/15"}`} style={on ? { background: `linear-gradient(135deg, ${ACC}, #ffb020)` } : undefined}>
+                        {x.n}
+                      </span>
+                      <span className={`font-serif leading-none transition-all duration-300 ${on ? "text-[30px] text-[#140d07]" : "text-[17px] text-[#1f160e]/45 group-hover:text-[#1f160e]/80"}`}>{x.title}</span>
+                    </button>
+                    <AnimatePresence initial={false}>
+                      {on && (
+                        <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">
+                          <p className="pb-2 pt-1 text-[14px] leading-relaxed text-[#3d2e21]">{x.body}</p>
+                          <Link href={`/project?place=indore&step=${x.step}`} className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[#1f160e] px-3.5 py-1.5 text-[12.5px] font-semibold text-white transition hover:gap-2.5">
+                            Try this step <ArrowRight size={13} />
+                          </Link>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </li>
+                );
+              })}
+            </ol>
           </div>
 
-          {/* caption */}
-          <AnimatePresence mode="wait">
-            <motion.div key={S.n} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: 0.45 }} className="hero-glass rounded-3xl p-6">
-              <div className="flex items-center gap-3">
-                <Icon3D name={(["pin", "frame", "site", "plan", "twin", "rules", "submit"] as const)[Number(S.n) - 1]} size={52} className="-my-2 -ml-1" />
-                <p className="font-mono text-[12px] text-[var(--p-accent)]">Step {S.n} of 07</p>
+          {/* stage */}
+          <div>
+            <div className="mb-3 flex items-center gap-3 md:hidden">
+              <Icon3D name={SCENES[i].icon} size={40} />
+              <div>
+                <p className="font-mono text-[11px] text-[var(--p-accent)]">Step {SCENES[i].n} of 07</p>
+                <p className="font-serif text-[26px] leading-none">{SCENES[i].title}</p>
               </div>
-              <h3 className="mt-1 font-serif text-[34px] leading-[1.02] tracking-[-0.01em]">{S.title}</h3>
-              <p className="mt-2 text-[14px] leading-relaxed text-[var(--p-muted)]">{S.body}</p>
-              <Link href={`/project?place=velachery&step=${S.step}`} className="mt-4 inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--p-accent-2)]">
-                Try this step <ArrowRight size={14} />
-              </Link>
-            </motion.div>
-          </AnimatePresence>
+            </div>
+            <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[28px] bg-[#ece9e3] shadow-[0_40px_120px_-40px_rgba(60,40,20,.55)] ring-1 ring-black/5">
+              <AnimatePresence mode="sync">
+                <motion.div key={i} className="absolute inset-0" initial={{ opacity: 0, scale: 1.03 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}>
+                  <Scene k={i} t={local} sample={sample} />
+                </motion.div>
+              </AnimatePresence>
+              <div className="pointer-events-none absolute inset-0 rounded-[28px] ring-1 ring-inset ring-white/50" />
+            </div>
+            <p className="mt-3 text-[13px] leading-snug text-[var(--p-muted)] md:hidden">{SCENES[i].body}</p>
+          </div>
         </div>
       </div>
     </section>
   );
 }
 
-function Img({ src, className = "" }: { src: string; className?: string }) {
+function Img({ src, className = "", fit = "cover" }: { src: string; className?: string; fit?: "cover" | "height" }) {
+  // "height": fit to the stage height and centre (so two different-aspect frames of the same house line up)
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt="" className={`absolute inset-0 h-full w-full object-cover ${className}`} draggable={false} />;
+  return <img src={src} alt="" className={fit === "cover" ? `absolute inset-0 h-full w-full object-cover ${className}` : `absolute left-1/2 top-0 h-full w-auto max-w-none -translate-x-1/2 ${className}`} draggable={false} />;
 }
 
-function Chip({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <div className={`hero-glass absolute rounded-2xl px-3.5 py-2 text-[12.5px] font-semibold ${className}`}>{children}</div>;
+/** A light reading, no box: mono text with a halo, an accent dot. */
+function Read({ children, className = "", dark = false }: { children: React.ReactNode; className?: string; dark?: boolean }) {
+  return (
+    <div className={`absolute flex items-center gap-2 font-mono text-[11.5px] font-semibold ${dark ? "text-white [text-shadow:0_1px_8px_rgba(0,0,0,.6)]" : "text-[#15100b] [text-shadow:0_0_4px_#fffaf2,0_0_10px_#fffaf2]"} ${className}`}>
+      {children}
+    </div>
+  );
 }
+
+const fmt = (n: number, d = 5) => n.toFixed(d);
 
 function Scene({ k, t, sample }: { k: number; t: number; sample: Sample | null }) {
   const d = sample?.d;
+  const s = sample?.state;
   switch (k) {
     case 0:
       return (
         <>
-          <Img src="/media/project/velachery-34.jpg" className="ken-burns" />
-          <div className="absolute left-[47%] top-[44%]">
+          <Img src="/media/project/indore-34.jpg" className="ken-burns" />
+          <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/45 to-transparent" />
+          <div className="absolute left-[50%] top-[46%]">
             <span className="pin-ripple absolute -left-6 -top-6 h-12 w-12 rounded-full bg-[var(--p-accent)]/40" />
             <MapPin size={44} className="pin-drop relative -left-[22px] -top-[44px] fill-[var(--p-accent)] text-white drop-shadow-xl" />
           </div>
-          <Chip className="left-5 top-5 flex items-center gap-2">
-            <MapPin size={14} className="text-[var(--p-accent)]" /> <span className="typing">Taramani Link Rd, Velachery, Chennai 600042</span>
-          </Chip>
+          <div className="hero-glass absolute left-5 top-5 flex items-center gap-2 rounded-full px-3.5 py-2 text-[12.5px] font-semibold">
+            <MapPin size={14} className="text-[var(--p-accent)]" /> <span className="typing">Scheme 54, Vijay Nagar, Indore 452010</span>
+          </div>
+          <Read dark className="bottom-5 left-5">
+            <span className="h-2 w-2 rounded-full bg-[#ff8a5c]" />
+            {s ? `${fmt(s.pin.lat)}° N · ${fmt(s.pin.lng)}° E` : "22.75243° N · 75.89482° E"} · Madhya Pradesh · IMC zone
+          </Read>
         </>
       );
-    case 1: {
-      const area = Math.round(2400 * Math.min(1, t * 1.6));
-      return (
-        <>
-          <Img src="/media/reel/velachery-photo-top.jpg" />
-          {/* frame measured on this exact image: compound walls at 37.5–63.1 % across, road edge at 97.5 % down */}
-          <svg viewBox="0 0 100 56.25" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
-            <rect x="37.5" y="0.6" width="25.6" height="54.25" fill="rgba(224,115,74,.16)" stroke="#ff8a5c" strokeWidth="0.45" className="draw-rect" />
-            {[
-              [37.5, 0.6],
-              [63.1, 0.6],
-              [63.1, 54.85],
-              [37.5, 54.85],
-            ].map(([x, y], j) => (
-              <circle key={j} cx={x} cy={y} r="0.9" fill="#fff" stroke="#e0734a" strokeWidth="0.4" />
-            ))}
-          </svg>
-          <Chip className="bottom-[5%] left-[44.5%]">9.10 m</Chip>
-          <Chip className="left-[64.5%] top-[42%]">24.50 m</Chip>
-          <Chip className="bottom-5 left-5 bg-[var(--p-ink)]/85 text-white">
-            <span className="block font-mono text-[26px] leading-none">{area.toLocaleString("en-IN")}</span>
-            <span className="text-[11px] opacity-70">sq ft · 1.00 ground · 5.51 cents</span>
-          </Chip>
-        </>
-      );
-    }
+    case 1:
+      return <FrameScene t={t} sample={sample} />;
     case 2:
-      return (
-        <>
-          {/* captured from the live twin: the green glass box is the real envelope on the real plot */}
-          <Img src="/media/reel/velachery-site.jpg" className="ken-burns" />
-          <Chip className="left-5 top-5">Road · 7.2 m</Chip>
-          <Chip className="left-5 top-[68px]">105 buildings within 100 m</Chip>
-          <Chip className="right-5 top-5">Airport 5.3 km · height check</Chip>
-          <Chip className="bottom-5 right-5 bg-[#2f9e6f]/90 text-white">Allowed: 12 m · FSI 2.0 · 4,800 sq ft</Chip>
-        </>
-      );
+      return <SiteRadar sample={sample} t={t} />;
     case 3:
-      return (
-        <div className="paper-grid absolute inset-0 flex items-center justify-center p-6">
-          {d ? (
-            <div className="plan-reveal h-full w-full">
-              <FloorSvg plan={d.plan} floor={d.plan.floors.find((f) => f.use === "home") ?? d.plan.floors[0]} className="h-full w-full" />
-            </div>
-          ) : (
-            <Img src="/media/plates/velachery-top.png" />
-          )}
-          <Chip className="right-5 top-5">2 BHK · G+1 · 2,536 sq ft</Chip>
-        </div>
-      );
+      return <PlanAI sample={sample} t={t} />;
     case 4: {
-      const w = Math.min(100, Math.max(0, (t - 0.15) * 160));
+      const w = Math.min(100, Math.max(0, (t - 0.12) * 150));
       return (
         <>
-          {/* the same frame twice: the twin's render, then Flow's photograph of exactly that render */}
-          <Img src="/media/reel/velachery-3d-top.jpg" />
-          <div className="absolute inset-0" style={{ clipPath: `inset(0 0 0 ${100 - w}%)` }}>
-            <Img src="/media/reel/velachery-photo-top.jpg" />
+          {/* the same frame twice, fitted to the same height so the house lines up: the twin's render, then the AI photograph of it */}
+          <Img src="/media/reel/indore-3d-top.jpg" fit="height" />
+          <div className="absolute inset-0 overflow-hidden" style={{ clipPath: `inset(0 0 0 ${100 - w}%)` }}>
+            <Img src="/media/project/indore-top.jpg" fit="height" />
           </div>
-          <div className="absolute inset-y-0 w-[3px] bg-white shadow-[0_0_24px_rgba(255,255,255,.9)]" style={{ left: `${100 - w}%` }} />
-          <Chip className="left-5 top-5">3D model</Chip>
-          <Chip className="right-5 top-5">Photoreal · AI</Chip>
+          <div className="absolute inset-y-0 w-[2px] bg-white shadow-[0_0_24px_rgba(255,255,255,.9)]" style={{ left: `${100 - w}%` }}>
+            <span className="absolute left-1/2 top-1/2 grid h-9 w-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white text-[13px] shadow-lg">⇆</span>
+          </div>
+          <Read className="left-5 top-5">3D MODEL · ROOF OFF</Read>
+          <Read dark className="right-5 top-5">PHOTOREAL · AI</Read>
         </>
       );
     }
-    case 5: {
-      const items: [string, string, "pass" | "fail" | "review"][] = d
-        ? [
-            ["Height", `${d.feas.heightM} m / ${d.feas.envelope.maxHeightM} m`, "pass"],
-            ["FSI", `${d.feas.fsi.toFixed(2)} / 2.00`, "pass"],
-            ["Setbacks", "F 2.0 · R 7.0 · L 1.5 m", "pass"],
-            ["Rooms", "every room ≥ 7.5 sq m", "pass"],
-            ["Airport", "confirm on NOCAS", "review"],
-          ]
-        : [];
-      return (
-        <>
-          <Img src="/media/plates/velachery-top.png" className="brightness-[.97]" />
-          {[
-            [48, 30, "pass"],
-            [52, 60, "pass"],
-            [44, 78, "review"],
-            [58, 44, "pass"],
-          ].map(([x, y, s], j) => (
-            <span key={j} className={`pin-pop absolute grid h-7 w-7 place-items-center rounded-full border-2 border-white text-[12px] font-bold text-white shadow-lg ${s === "pass" ? "bg-[#2f9e6f]" : "bg-[#c98a17]"}`} style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${j * 0.15}s` }}>
-              {j + 1}
-            </span>
-          ))}
-          <div className="hero-glass absolute right-4 top-4 w-[46%] rounded-2xl p-3.5 text-[12px]">
-            <p className="mb-1.5 flex items-center justify-between font-semibold">
-              Pre-check <span className="font-mono text-[var(--p-pass)]">88%</span>
-            </p>
-            {items.map(([a, b, s], j) => (
-              <p key={a} className="rule-row flex items-center gap-2 py-0.5" style={{ animationDelay: `${0.2 + j * 0.12}s` }}>
-                {s === "pass" ? <Check size={13} className="text-[var(--p-pass)]" /> : s === "fail" ? <CircleAlert size={13} className="text-[var(--p-fail)]" /> : <TriangleAlert size={13} className="text-[var(--p-review)]" />}
-                <span className="font-medium">{a}</span>
-                <span className="ml-auto font-mono text-[11px] text-[var(--p-muted)]">{b}</span>
-              </p>
-            ))}
-          </div>
-        </>
-      );
-    }
+    case 5:
+      return <RuleScene sample={sample} />;
     default:
       return <Approval />;
   }
+}
+
+/** Frame: the boundary drawn with architect dimension lines and a GPS point at every corner. */
+function FrameScene({ t, sample }: { t: number; sample: Sample | null }) {
+  const s = sample?.state;
+  const W = s?.proposal.plotWidthM ?? 7.6;
+  const D = s?.proposal.plotDepthM ?? 18.3;
+  const areaFt = Math.round(W * D * 10.7639);
+  const shown = Math.round(areaFt * Math.min(1, t * 1.6));
+  // plot measured on this exact photo (viewBox in image units: 100 × 56.25)
+  const L = 37.6, R = 62.4, T = 1.4, B = 55.2;
+  const cs = s?.corners ? [...s.corners] : null;
+  // front corners at the bottom; the western one is on the left
+  const front = cs ? [cs[0], cs[1]].sort((a, b) => a.lng - b.lng) : null;
+  const rear = cs ? [cs[2], cs[3]].sort((a, b) => a.lng - b.lng) : null;
+  const pts: { x: number; y: number; ll?: { lat: number; lng: number }; side: "l" | "r"; top: boolean }[] = [
+    { x: L, y: T, ll: rear?.[0], side: "l", top: true },
+    { x: R, y: T, ll: rear?.[1], side: "r", top: true },
+    { x: R, y: B, ll: front?.[1], side: "r", top: false },
+    { x: L, y: B, ll: front?.[0], side: "l", top: false },
+  ];
+  return (
+    <>
+      <Img src="/media/project/indore-top.jpg" />
+      <svg viewBox="0 0 100 56.25" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
+        <defs>
+          <filter id="halo" x="-20%" y="-50%" width="140%" height="200%">
+            <feMorphology operator="dilate" radius="0.35" in="SourceAlpha" result="d" />
+            <feFlood floodColor="#fffaf2" />
+            <feComposite in2="d" operator="in" />
+            <feMerge>
+              <feMergeNode />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+        <rect x={L} y={T} width={R - L} height={B - T} fill="rgba(232,80,30,.14)" stroke={ACC} strokeWidth="0.5" className="draw-rect" />
+        {/* frontage dimension, inside the top edge */}
+        <g stroke="#15100b" strokeWidth="0.18">
+          <line x1={L + 0.6} y1={T + 3.2} x2={R - 0.6} y2={T + 3.2} />
+          <line x1={L + 0.6} y1={T + 2.3} x2={L + 0.6} y2={T + 4.1} />
+          <line x1={R - 0.6} y1={T + 2.3} x2={R - 0.6} y2={T + 4.1} />
+        </g>
+        <text x={(L + R) / 2} y={T + 2.6} textAnchor="middle" fontSize="1.75" fontFamily="ui-monospace, monospace" fontWeight="700" fill="#15100b" filter="url(#halo)">
+          {W.toFixed(2)} m frontage
+        </text>
+        {/* depth dimension, outside the right edge */}
+        <g stroke="#fffaf2" strokeWidth="0.22">
+          <line x1={R + 2} y1={T + 0.4} x2={R + 2} y2={B - 0.4} />
+          <line x1={R + 1.2} y1={T + 0.4} x2={R + 2.8} y2={T + 0.4} />
+          <line x1={R + 1.2} y1={B - 0.4} x2={R + 2.8} y2={B - 0.4} />
+        </g>
+        <text transform={`translate(${R + 3.6} ${(T + B) / 2}) rotate(90)`} textAnchor="middle" fontSize="1.75" fontFamily="ui-monospace, monospace" fontWeight="700" fill="#fffaf2" style={{ paintOrder: "stroke", stroke: "rgba(0,0,0,.55)", strokeWidth: 0.4 }}>
+          {D.toFixed(2)} m depth
+        </text>
+        {pts.map((p, j) => (
+          <g key={j}>
+            <circle cx={p.x} cy={p.y} r="0.95" fill="#fff" stroke={ACC} strokeWidth="0.45" />
+            <line x1={p.x} y1={p.y} x2={p.x + (p.side === "l" ? -3 : 3)} y2={p.y + (p.top ? 3.5 : -3.5)} stroke="#fffaf2" strokeWidth="0.15" />
+            <text x={p.x + (p.side === "l" ? -3.3 : 3.3)} y={p.y + (p.top ? 4.6 : -4.6)} textAnchor={p.side === "l" ? "end" : "start"} fontSize="1.35" fontFamily="ui-monospace, monospace" fontWeight="600" fill="#fffaf2" style={{ paintOrder: "stroke", stroke: "rgba(0,0,0,.6)", strokeWidth: 0.35 }}>
+              <tspan fontWeight="800" fill="#ffb48f">{["A", "B", "C", "D"][j]} </tspan>
+              {p.ll ? `${fmt(p.ll.lat, 6)}, ${fmt(p.ll.lng, 6)}` : "…"}
+            </text>
+          </g>
+        ))}
+      </svg>
+      <div className="absolute bottom-5 left-5 text-white [text-shadow:0_2px_12px_rgba(0,0,0,.6)]">
+        <p className="font-mono text-[40px] font-semibold leading-none">{shown.toLocaleString("en-IN")}</p>
+        <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] opacity-90">sq ft · {(W * D).toFixed(1)} m²</p>
+      </div>
+      <p className="absolute bottom-2 right-5 font-mono text-[10px] uppercase tracking-[0.14em] text-white [text-shadow:0_1px_8px_rgba(0,0,0,.8)]">4 vertices · WGS 84 · ULPIN-ready</p>
+    </>
+  );
+}
+
+/** Read 100 m around: the real OpenStreetMap neighbourhood as a radar, with what it means for the plot. */
+function SiteRadar({ sample, t }: { sample: Sample | null; t: number }) {
+  const s = sample?.state;
+  const d = sample?.d;
+  const data = useMemo(() => {
+    if (!sample || !s) return null;
+    const at = s.pin;
+    const SC = 0.27; // viewBox units per metre (100 m → 27)
+    const cx = 64, cy = 32;
+    const pt = (p: { lat: number; lng: number }) => {
+      const q = toXY(at, p);
+      return { x: cx + q.x * SC, y: cy - q.y * SC, r: Math.hypot(q.x, q.y) };
+    };
+    const blds = sample.osm.buildings
+      .map((b) => ({ ring: b.ring.map(pt), lv: Number((b as { levels?: number }).levels ?? 0) }))
+      .filter((b) => b.ring.some((p) => p.r < 110));
+    const roads = sample.osm.roads.map((r) => ({ line: r.line.map(pt), w: Math.max(0.6, (r as { widthM?: number }).widthM ?? 6) })).filter((r) => r.line.some((p) => p.r < 130));
+    const within = blds.filter((b) => b.ring.some((p) => p.r < 100)).length;
+    const plot = s.corners.map(pt);
+    return { blds, roads, within, plot, cx, cy, SC };
+  }, [sample, s]);
+  const air = s ? nearestAerodrome(s.pin) : null;
+  const airAng = s && air ? Math.atan2((air.at.lng - s.pin.lng) * Math.cos((s.pin.lat * Math.PI) / 180), air.at.lat - s.pin.lat) : 0;
+  const reveal = Math.min(1, t * 2.2);
+  return (
+    <div className="absolute inset-0 bg-[#f4efe6]">
+      <svg viewBox="0 0 100 62.5" className="absolute inset-0 h-full w-full">
+        {data && (
+          <>
+            <defs>
+              <clipPath id="ring100">
+                <circle cx={data.cx} cy={data.cy} r={100 * data.SC} />
+              </clipPath>
+              <radialGradient id="radar-g">
+                <stop offset="0" stopColor="rgba(232,80,30,.10)" />
+                <stop offset="1" stopColor="rgba(232,80,30,0)" />
+              </radialGradient>
+            </defs>
+            <circle cx={data.cx} cy={data.cy} r={100 * data.SC} fill="url(#radar-g)" />
+            <g clipPath="url(#ring100)">
+              {data.roads.map((r, j) => (
+                <polyline key={j} points={r.line.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke="#d9cdb9" strokeWidth={r.w * data.SC} strokeLinecap="round" strokeLinejoin="round" />
+              ))}
+              {data.blds.map((b, j) => (
+                <polygon key={j} points={b.ring.map((p) => `${p.x},${p.y}`).join(" ")} fill={b.lv >= 3 ? "#a58e74" : "#c9b89f"} stroke="#f4efe6" strokeWidth="0.12" opacity={Math.min(1, reveal * 1.4 - (Math.hypot(b.ring[0].x - data.cx, b.ring[0].y - data.cy) / 27) * 0.4)} />
+              ))}
+            </g>
+            {[25, 50, 100].map((m) => (
+              <g key={m}>
+                <circle cx={data.cx} cy={data.cy} r={m * data.SC} fill="none" stroke="#1f160e" strokeOpacity={m === 100 ? 0.45 : 0.18} strokeWidth={m === 100 ? 0.22 : 0.12} strokeDasharray={m === 100 ? "none" : "0.6 0.6"} />
+                <text x={data.cx + m * data.SC * 0.707 + 0.6} y={data.cy - m * data.SC * 0.707} fontSize="1.4" fontFamily="ui-monospace, monospace" fill="#6e5c4a">
+                  {m} m
+                </text>
+              </g>
+            ))}
+            {/* sweep */}
+            <g style={{ transformOrigin: `${data.cx}px ${data.cy}px`, animation: "radar-sweep 4s linear infinite" }}>
+              <path d={`M${data.cx},${data.cy} L${data.cx},${data.cy - 27} A27,27 0 0,1 ${data.cx + 27 * Math.sin(0.6)},${data.cy - 27 * Math.cos(0.6)} Z`} fill="rgba(232,80,30,.16)" />
+              <line x1={data.cx} y1={data.cy} x2={data.cx} y2={data.cy - 27} stroke={ACC} strokeWidth="0.25" />
+            </g>
+            <polygon points={data.plot.map((p) => `${p.x},${p.y}`).join(" ")} fill={ACC} stroke="#fff" strokeWidth="0.25" />
+            {/* airport bearing */}
+            <g transform={`translate(${data.cx} ${data.cy}) rotate(${(airAng * 180) / Math.PI})`}>
+              <line x1="0" y1={-29} x2="0" y2={-31.5} stroke="#2a6fd6" strokeWidth="0.35" />
+              <path d="M-0.9,-31.2 L0,-33 L0.9,-31.2 Z" fill="#2a6fd6" />
+            </g>
+          </>
+        )}
+      </svg>
+      {/* readings on the left, no boxes */}
+      <div className="absolute left-6 top-6 w-[38%] space-y-3.5">
+        <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[var(--p-accent)]">Read from OpenStreetMap</p>
+        {[
+          [String(data?.within ?? "…"), "buildings within 100 m"],
+          [`${s?.proposal.roadWidthM.toFixed(1) ?? "…"} m`, `road in front · ${s?.road?.name ?? "residential lane"}`],
+          [air ? `${air.km.toFixed(1)} km` : "…", `to ${air?.code ?? "IDR"} airport · height zone, NOCAS`],
+        ].map(([a, b], j) => (
+          <motion.div key={b} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.15 + j * 0.12 }}>
+            <p className="font-serif text-[30px] leading-none text-[#140d07]">{a}</p>
+            <p className="mt-0.5 text-[12px] text-[#5b4a3a]">{b}</p>
+          </motion.div>
+        ))}
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.6 }} className="border-t border-[#1f160e]/15 pt-3">
+          <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#23875c]">So the rules allow</p>
+          <p className="mt-1 text-[13px] font-semibold leading-snug text-[#140d07]">
+            {d ? `${d.feas.envelope.maxHeightM} m high · front ${d.feas.envelope.front} m · rear ${d.feas.envelope.rear} m open` : "…"}
+          </p>
+        </motion.div>
+      </div>
+      <p className="absolute bottom-3 right-5 font-mono text-[10px] text-[#6e5c4a]">● your plot · ▲ airport direction · darker = 3+ floors</p>
+    </div>
+  );
+}
+
+/** Plan with AI: the brief in plain words, the planner's work, and the layout it chose. */
+function PlanAI({ sample, t }: { sample: Sample | null; t: number }) {
+  const d = sample?.d;
+  const steps = ["Read the plot: 7.6 × 18.3 m, MP Bhumi Vikas Rules", "Drafted 3 layouts that keep every open space", "Chose B: most daylight, every room above minimum", "Your architect's PDF? Gemini reads it into rooms"];
+  const n = Math.min(steps.length, Math.floor(t * 6) + 1);
+  return (
+    <div className="paper-grid absolute inset-0 grid grid-cols-[1fr_1.05fr] grid-rows-[minmax(0,1fr)]">
+      <div className="relative flex flex-col justify-center gap-3 p-6">
+        <div className="max-w-[300px] self-end rounded-2xl rounded-br-md bg-[#1f160e] px-4 py-3 text-[13px] leading-snug text-white shadow-lg">Parents on the ground floor, our family above. 2BHK each, a pooja corner, one car.</div>
+        <div className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.18em] text-[var(--p-accent)]">
+          <Sparkles size={13} /> Prach planner · rule-aware
+        </div>
+        <ol className="space-y-2">
+          {steps.slice(0, n).map((x, j) => (
+            <motion.li key={x} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex items-start gap-2 text-[13px] leading-snug text-[#2a1d12]">
+              <span className="mt-1 h-2 w-2 shrink-0 rounded-full" style={{ background: j === n - 1 && n < steps.length ? "#ffb020" : "#23875c" }} />
+              {x}
+            </motion.li>
+          ))}
+        </ol>
+        <p className="mt-1 text-[11px] text-[var(--p-muted)]">Layouts come from a rule engine, so every wall is checkable. AI reads drawings and answers “why this layout?”.</p>
+      </div>
+      <div className="relative min-h-0 overflow-hidden p-4 pt-12">
+        {d ? (
+          <div className="plan-reveal h-full w-full">
+            <FloorSvg plan={d.plan} floor={d.plan.floors.find((f) => f.use === "home") ?? d.plan.floors[0]} className="h-full w-full" />
+          </div>
+        ) : null}
+        <span className="absolute right-4 top-4 rounded-full bg-[#1f160e] px-3 py-1 font-mono text-[11px] text-white">Option B · 2BHK · G+1</span>
+      </div>
+    </div>
+  );
+}
+
+/** Rules on the house: callouts with leaders to the left and right of the plan, no tiles. */
+function RuleScene({ sample }: { sample: Sample | null }) {
+  const d = sample?.d;
+  const SHORT: Record<string, string> = { coverage: "Ground coverage", fsi: "Floor area ratio", aai: "Airport height", height: "Building height", front: "Front open space", rear: "Rear open space" };
+  const cut = (x: string) => x.replace(/ \(.*\)$/, "").replace(/;.*$/, "").replace(/ normally permissible| base$/g, "").trim();
+  // positions on the roof-off plate (fractions of the image), and which side the label goes
+  const at: Record<string, [number, number, "l" | "r"]> = {
+    rear: [0.5, 0.05, "l"],
+    aai: [0.41, 0.2, "l"],
+    fsi: [0.52, 0.47, "l"],
+    coverage: [0.56, 0.7, "r"],
+    height: [0.6, 0.2, "r"],
+    front: [0.5, 0.9, "r"],
+  };
+  const checks = d ? ["rear", "aai", "fsi", "height", "coverage", "front"].map((id) => d.feas.checks.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c) : [];
+  // plate is 4:3 fitted to height inside a 16:10 stage → it spans 8.33 %…91.67 % across
+  const X = (fx: number) => 8.333 + fx * 83.333;
+  const counts = d ? (["pass", "fail", "review"] as const).map((k) => d.feas.checks.filter((c) => c.status === k).length) : [0, 0, 0];
+  const col = (st: string) => (st === "fail" ? "#d63c52" : st === "pass" ? "#23875c" : "#c07f0c");
+  const rowsL = checks.filter((c) => at[c.id]?.[2] === "l");
+  const rowsR = checks.filter((c) => at[c.id]?.[2] === "r");
+  const labelY = (k: number, n: number) => 18 + (k * 64) / Math.max(1, n - 1 || 1);
+  return (
+    <>
+      <Img src="/media/reel/indore-3d-top.jpg" fit="height" className="brightness-[.98]" />
+      <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(244,239,230,.92)_0%,rgba(244,239,230,0)_30%,rgba(244,239,230,0)_70%,rgba(244,239,230,.92)_100%)]" />
+      <svg viewBox="0 0 100 62.5" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
+        {[...rowsL.map((c, k) => ({ c, side: "l" as const, k, n: rowsL.length })), ...rowsR.map((c, k) => ({ c, side: "r" as const, k, n: rowsR.length }))].map(({ c, side, k, n }, j) => {
+          const [fx, fy] = at[c.id];
+          const x = X(fx), y = fy * 62.5;
+          const ly = (labelY(k, n) / 100) * 62.5;
+          const lx = side === "l" ? 27 : 73;
+          return (
+            <g key={c.id} className="rule-row" style={{ animationDelay: `${0.15 + j * 0.1}s` }}>
+              <polyline points={`${x},${y} ${side === "l" ? lx + 3 : lx - 3},${ly} ${lx},${ly}`} fill="none" stroke={col(c.status)} strokeWidth="0.22" vectorEffect="non-scaling-stroke" />
+              <circle cx={x} cy={y} r="0.8" fill={col(c.status)} stroke="#fff" strokeWidth="0.3" />
+            </g>
+          );
+        })}
+      </svg>
+      {[...rowsL.map((c, k) => ({ c, side: "l" as const, k, n: rowsL.length })), ...rowsR.map((c, k) => ({ c, side: "r" as const, k, n: rowsR.length }))].map(({ c, side, k, n }, j) => (
+        <div key={c.id} className={`rule-row absolute w-[25%] ${side === "l" ? "left-[2%] text-right" : "right-[2%] text-left"}`} style={{ top: `${labelY(k, n)}%`, transform: "translateY(-50%)", animationDelay: `${0.2 + j * 0.1}s` }}>
+          <p className="text-[12.5px] font-semibold leading-tight text-[#140d07]">
+            <span className="mr-1 font-mono text-[10px] font-bold uppercase" style={{ color: col(c.status) }}>
+              {c.status === "pass" ? "✓ pass" : c.status === "fail" ? "✕ fail" : "! confirm"}
+            </span>
+            {SHORT[c.id] ?? c.title}
+          </p>
+          <p className="font-mono text-[10.5px] text-[#5b4a3a]">{c.id === "aai" ? "confirm on NOCAS" : `${cut(c.proposed)} · ${cut(c.required)}`}</p>
+        </div>
+      ))}
+      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full bg-[#1f160e] px-4 py-1.5 font-mono text-[11px] text-white">
+        <span className="text-[#7fd3a8]">{counts[0]} pass</span>
+        <span className="text-[#ff8a8a]">{counts[1]} fail</span>
+        <span className="text-[#f3c46a]">{counts[2]} confirm</span>
+        <span className="opacity-60">· MP Bhumi Vikas Rules 2012</span>
+      </div>
+    </>
+  );
 }
 
 function Approval() {
@@ -223,12 +448,12 @@ function Approval() {
     <div className="absolute inset-0 grid grid-cols-2 gap-3 bg-[#f3ede3] p-4 sm:p-6">
       <div className="relative overflow-hidden rounded-2xl bg-white shadow-xl ring-1 ring-black/5">
         <div className="bg-[var(--p-ink)] px-4 py-3 text-[#fbf8f2]">
-          <p className="text-[10px] uppercase tracking-[.14em] opacity-70">GCC · self-certified permit</p>
-          <p className="font-mono text-[15px]">PERMIT/GCC/842186</p>
+          <p className="text-[10px] uppercase tracking-[.14em] opacity-70">Indore Municipal Corporation · ABPAS</p>
+          <p className="font-mono text-[15px]">PERMIT/IMC/2026/4471</p>
         </div>
         <div className="space-y-1 px-4 py-3 text-[12px]">
-          <p>G+1 · 6.45 m · 2,536 sq ft · 2 units</p>
-          <p className="text-[var(--p-muted)]">Setbacks F 2.0 · R 7.0 · L 1.5 · R 0 m</p>
+          <p>G+1 · 6.45 m · 2 units · Scheme 54, Vijay Nagar</p>
+          <p className="text-[var(--p-muted)]">Front 3.0 · rear 1.5 m open · party walls both sides</p>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {qr && <img src={qr} alt="QR to the as-built walk-around" className="mt-2 h-24 w-24 rounded-lg" />}
         </div>
@@ -238,7 +463,7 @@ function Approval() {
       </div>
       <div className="relative overflow-hidden rounded-2xl shadow-xl ring-1 ring-black/5">
         <video src="/media/asbuilt/morph.mp4" className="absolute inset-0 h-full w-full object-cover" autoPlay muted loop playsInline />
-        <Chip className="bottom-3 left-3 text-[11.5px]">After the permit: the as-built check</Chip>
+        <Read dark className="bottom-3 left-3">After the permit: the as-built check</Read>
       </div>
     </div>
   );

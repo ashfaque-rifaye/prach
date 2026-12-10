@@ -1,6 +1,7 @@
 "use client";
 
 import { Icon3D, Logo } from "@/components/Icon3D";
+import { UserChip } from "@/components/UserChip";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { motion } from "motion/react";
@@ -10,7 +11,8 @@ import { AsBuiltWatch } from "@/components/AsBuiltWatch";
 import { StoryReel } from "./StoryReel";
 import { HeroFilm } from "./HeroFilm";
 import { DataStory } from "./DataStory";
-import { Welcome } from "./Welcome";
+import { Integrations } from "./Integrations";
+import { Welcome, useIntroDone } from "./Welcome";
 import { useSample } from "./useSample";
 
 const HeroCity = dynamic(() => import("./HeroCity").then((m) => m.HeroCity), {
@@ -26,9 +28,10 @@ const HeroCity = dynamic(() => import("./HeroCity").then((m) => m.HeroCity), {
 const rise = { initial: { opacity: 0, y: 40 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, margin: "-80px" }, transition: { duration: 0.8, ease: [0.16, 1, 0.3, 1] as const } };
 
 export default function Home() {
-  const sample = useSample("velachery");
-  // The live 3D story runs on the Indore sample (the city of the finale).
+  // The live 3D story and the reel both run on the Indore sample (the city of the finale).
   const indore = useSample("indore");
+  // The 3D waits for the welcome to finish, so the intro never stutters.
+  const introDone = useIntroDone();
   return (
     <div className="proj relative -mb-36 -mt-[max(18px,env(safe-area-inset-top))] ml-[calc(50%-50vw)] w-screen overflow-x-clip">
       {/* nav */}
@@ -52,6 +55,7 @@ export default function Home() {
           <button onClick={() => window.dispatchEvent(new Event("prach-demo-start"))} className="ml-auto hidden items-center gap-1.5 rounded-full px-3 py-2 text-[13px] font-semibold text-[var(--p-accent-2)] hover:bg-white/60 sm:flex">
             ▶ Watch the demo
           </button>
+          <UserChip />
           <Link href="/project?new=1" className="p-btn p-btn-primary h-9 px-4 text-[13px]">
             Start a project <ArrowRight size={14} />
           </Link>
@@ -61,23 +65,32 @@ export default function Home() {
       <Welcome />
       <HeroFilm />
 
-      <HeroCity sample={indore} />
+      {introDone ? (
+        <HeroCity sample={indore} />
+      ) : (
+        <section className="relative h-[420vh]">
+          <div className="sticky top-0 h-[100svh] overflow-hidden">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/media/project/indore-34.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
+          </div>
+        </section>
+      )}
 
       <DataStory />
 
-      <StoryReel sample={sample} />
+      <StoryReel sample={indore} />
 
       {/* places */}
       <section id="places" className="px-4 py-20 md:px-10">
         <div className="mx-auto max-w-[1100px]">
           <motion.div {...rise} className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p className="p-kicker">Three real streets</p>
+              <p className="p-kicker">Madhya Pradesh first · Tamil Nadu too</p>
               <h2 className="mt-2 font-serif text-[40px] leading-none sm:text-[52px]">Open a project</h2>
             </div>
-            <p className="max-w-[46ch] text-[14px] text-[var(--p-muted)]">Real streets and neighbours from OpenStreetMap; the plots, owners and survey numbers are samples. Two states, three different approval routes.</p>
+            <p className="max-w-[46ch] text-[14px] text-[var(--p-muted)]">Real streets from the satellite photo and OpenStreetMap; plots, owners and survey numbers are samples. Two states, four approval routes: IMC fast-track and regular in Indore, CMDA and self-certified in Chennai.</p>
           </motion.div>
-          <div className="mt-8 grid gap-4 md:grid-cols-3">
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {PLACES.map((p, k) => (
               <motion.div key={p.id} {...rise} transition={{ ...rise.transition, delay: k * 0.08 }}>
                 <Link href={`/project?place=${p.id}&step=3d`} className="group block overflow-hidden rounded-[26px] bg-[var(--p-card)] shadow-[0_24px_60px_-30px_rgba(60,40,20,.5)] ring-1 ring-black/5">
@@ -85,8 +98,9 @@ export default function Home() {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={p.photo} alt={`AI photoreal of the ${p.area} sample project`} className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.06]" />
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={`/media/project/${p.id}-top.jpg`} alt="" className="absolute inset-0 h-full w-full object-cover opacity-0 transition duration-700 group-hover:opacity-100" />
-                    <span className="hero-glass absolute left-3 top-3 rounded-full px-3 py-1 text-[11px] font-semibold">{p.region === "indore" ? "Madhya Pradesh" : "Tamil Nadu"}</span>
+                    {p.photo.endsWith("-34.jpg") && <img src={`/media/project/${p.id}-top.jpg`} alt="" className="absolute inset-0 h-full w-full object-cover opacity-0 transition duration-700 group-hover:opacity-100" />}
+                    <span className={`absolute left-3 top-3 rounded-full px-3 py-1 text-[11px] font-semibold ${p.region === "indore" ? "bg-[#e8501e] text-white shadow-[0_6px_16px_-6px_rgba(232,80,30,.7)]" : "hero-glass"}`}>{p.region === "indore" ? "Madhya Pradesh" : "Tamil Nadu"}</span>
+                    {!p.photo.endsWith("-34.jpg") && <span className="hero-glass absolute bottom-3 left-3 rounded-full px-2.5 py-1 text-[10.5px] font-semibold">3D model · photoreal on request</span>}
                   </div>
                   <div className="p-5">
                     <p className="p-kicker">{p.area}</p>
@@ -109,7 +123,7 @@ export default function Home() {
         <div className="mx-auto grid max-w-[1100px] gap-4 md:grid-cols-2">
           <motion.div {...rise} className="relative overflow-hidden rounded-[30px] p-8 text-[#fbf8f2]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/media/project/annanagar-top.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
+            <img src="/media/project/indore-top.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
             <div className="absolute inset-0 bg-gradient-to-t from-[#1b1a17] via-[#1b1a17]/70 to-[#1b1a17]/20" />
             <div className="relative">
               <span className="grid h-16 w-16 place-items-center rounded-2xl bg-[#f6f1e8]/95 shadow-[0_8px_24px_-10px_rgba(0,0,0,.5)] ring-1 ring-white/40"><Icon3D name="owners" size={50} /></span>
@@ -168,6 +182,8 @@ export default function Home() {
         </div>
       </section>
 
+      <Integrations />
+
       {/* trust + footer */}
       <footer className="px-4 pb-14 pt-10 md:px-10">
         <div className="mx-auto max-w-[1100px] rounded-[30px] bg-[var(--p-ink)] p-8 text-[#fbf8f2] md:p-10">
@@ -220,9 +236,9 @@ export default function Home() {
 /** A glass slice of the officer desk: the file, its auto-scrutiny and the three decisions. */
 function OfficerPeek() {
   const rows: [string, "pass" | "review" | "fail"][] = [
-    ["Height 7.2 m ≤ 12 m", "pass"],
-    ["FSI 1.32 ≤ 2.00", "pass"],
-    ["Front setback 1.5 m", "pass"],
+    ["Height 6.45 m ≤ 12.5 m", "pass"],
+    ["FAR 1.18 ≤ 1.25", "pass"],
+    ["Front open space 3 m", "pass"],
     ["Airport NOC zone", "review"],
     ["Bedroom 2 light & air", "pass"],
   ];
@@ -235,10 +251,10 @@ function OfficerPeek() {
       className="pointer-events-none absolute -right-6 top-8 hidden w-[56%] max-w-[300px] rounded-2xl border border-white/25 bg-white/12 p-4 shadow-[0_30px_60px_-20px_rgba(0,0,0,.6)] backdrop-blur-xl sm:block"
     >
       <div className="flex items-center justify-between">
-        <p className="font-mono text-[10px] uppercase tracking-[.14em] text-white/70">GCC · File 842186</p>
+        <p className="font-mono text-[10px] uppercase tracking-[.14em] text-white/70">IMC · File 2026/4471</p>
         <span className="rounded-full bg-[#2f9e6f] px-2 py-0.5 text-[10px] font-semibold">Live</span>
       </div>
-      <p className="mt-1 text-[14px] font-semibold">Family home, G+1 · Velachery</p>
+      <p className="mt-1 text-[14px] font-semibold">Two-family row house, G+1 · Vijay Nagar</p>
       <div className="mt-3 flex items-center gap-3">
         <div className="relative grid h-14 w-14 place-items-center rounded-full" style={{ background: "conic-gradient(#7fd3a8 317deg, rgba(255,255,255,.15) 0)" }}>
           <div className="grid h-11 w-11 place-items-center rounded-full bg-[#1f3a5f] font-mono text-[13px] font-semibold">88%</div>
