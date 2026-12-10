@@ -21,7 +21,7 @@ export async function chirpTts(text: string, lang = "en-IN"): Promise<Buffer> {
   const key = crypto.createHash("sha1").update(`${name}|${clean}`).digest("hex");
   const file = path.join(CACHE, `${key}.mp3`);
   if (fs.existsSync(file)) return fs.readFileSync(file);
-  guard("chirp3-hd");
+  await guard("chirp3-hd");
   const t0 = Date.now();
   const res = await fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
     method: "POST",
@@ -43,7 +43,7 @@ export async function chirpTts(text: string, lang = "en-IN"): Promise<Buffer> {
 }
 
 export async function chirpStt(audio: Buffer): Promise<{ transcript: string; language: string | null }> {
-  guard("chirp3-stt");
+  await guard("chirp3-stt");
   const p = process.env.GOOGLE_CLOUD_PROJECT!;
   const t0 = Date.now();
   const res = await fetch(`https://us-speech.googleapis.com/v2/projects/${p}/locations/us/recognizers/_:recognize`, {

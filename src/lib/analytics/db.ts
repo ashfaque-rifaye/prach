@@ -33,6 +33,21 @@ const SCHEMA = [
   )`,
   "CREATE INDEX IF NOT EXISTS prach_events_ts ON prach_events (ts)",
   "CREATE INDEX IF NOT EXISTS prach_events_session ON prach_events (session)",
+  // AI and Maps spend on the deployed site (serverless has no lasting disk), so the budget cap holds.
+  `CREATE TABLE IF NOT EXISTS prach_ai_usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    t TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    endpoint TEXT,
+    model TEXT NOT NULL,
+    feature TEXT,
+    in_tok INTEGER,
+    out_tok INTEGER,
+    usd REAL NOT NULL,
+    ms INTEGER,
+    status TEXT,
+    note TEXT
+  )`,
 ];
 
 let client: Client | null = null;

@@ -32,7 +32,7 @@ export function adcToken(): Promise<string> {
 
 export async function gemini(opts: { via: Via; model?: string; feature: string; parts: Part[]; system?: string; json?: boolean; schema?: object; maxTokens?: number; thinkingBudget?: number }) {
   const model = opts.model ?? (opts.via === "vertex" ? FLASH : STUDIO_MODEL);
-  guard(model);
+  await guard(model);
   const provider: Provider = opts.via === "vertex" ? "gemini-vertex" : "gemini-studio";
   const loc = process.env.GOOGLE_CLOUD_LOCATION ?? "global";
   const host = opts.via === "vertex" ? (loc === "global" ? "aiplatform.googleapis.com" : `${loc}-aiplatform.googleapis.com`) : "generativelanguage.googleapis.com";

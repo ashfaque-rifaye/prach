@@ -21,7 +21,7 @@ export async function claudeText(opts: {
   /** Short answers: skip thinking so the whole budget goes to the reply. */
   noThinking?: boolean;
 }) {
-  guard(opts.model);
+  await guard(opts.model);
   const t0 = Date.now();
   try {
     const msg = await get().messages.create({
