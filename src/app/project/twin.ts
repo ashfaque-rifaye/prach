@@ -111,7 +111,7 @@ export interface Pin {
   plot?: boolean;
 }
 
-export type ViewName = "aerial" | "top" | "front" | "rear" | "left" | "right" | "street" | "context";
+export type ViewName = "aerial" | "top" | "front" | "rear" | "left" | "right" | "street" | "context" | "hero" | "survey";
 
 export interface HoverInfo {
   room: Room;
@@ -147,6 +147,7 @@ export class TwinScene {
   private floors: FloorParts[] = [];
   private plinth: THREE.Object3D | null = null;
   private scaffold = new THREE.Group();
+  private beacon: THREE.Group | null = null;
   private W = 10;
   private D = 20;
   private origin = { u: 0, v: 0 };
@@ -431,7 +432,7 @@ export class TwinScene {
     const items: { el: HTMLElement; pri: number }[] = [];
     this.labelLayer.querySelectorAll<HTMLElement>(".twin-pin, .twin-room, .twin-tag").forEach((el) => {
       if (el.style.display === "none") return;
-      const pri = el.classList.contains("twin-pin") ? (el.classList.contains("twin-pin-fail") ? 3000 : 2500) : el.classList.contains("twin-tag") ? 2000 : Number(el.dataset.area ?? 0);
+      const pri = el.classList.contains("twin-pin") ? (el.classList.contains("twin-pin-fail") ? 3000 : 2500) : el.classList.contains("twin-tag-plot") ? 2800 : el.classList.contains("twin-tag") ? 2000 : Number(el.dataset.area ?? 0);
       items.push({ el, pri });
     });
     items.sort((a, b) => b.pri - a.pri);
@@ -442,7 +443,8 @@ export class TwinScene {
       if (r.width > 0 && r.height > 0) taken.push(r);
     });
     for (const { el } of items) {
-      const r = el.getBoundingClientRect();
+      // Room callouts are a zero-size anchor; the visible text sits in the first child.
+      const r = (el.classList.contains("twin-room") && el.firstElementChild ? el.firstElementChild : el).getBoundingClientRect();
       if (r.width === 0) continue;
       const off = r.right < host.left || r.left > host.right || r.bottom < host.top || r.top > host.bottom;
       const hit = taken.some((t) => r.left < t.right + 3 && r.right > t.left - 3 && r.top < t.bottom + 2 && r.bottom > t.top - 2);
@@ -857,9 +859,55 @@ export class TwinScene {
     // gate leaves
     const gm = mat(0x5b5f68, { metalness: 0.4, roughness: 0.5 });
     this.plotG.add(box(gate / 2 - 0.05, 1.1, 0.05, gm, this.P(gx - gate / 4, 0).x, 0, this.P(0, 0).z - 0.6));
-    // boundary line glow
-    const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([this.P(0, 0, 0.09), this.P(W, 0, 0.09), this.P(W, D, 0.09), this.P(0, D, 0.09)]), new THREE.LineBasicMaterial({ color: COL.accent }));
-    this.plotG.add(line);
+    // boundary: a solid accent band you can read from any height (a 1 px line disappears)
+    const bm = new THREE.MeshBasicMaterial({ color: COL.accent });
+    const band = 0.22;
+    for (const [u0, v0, u1, v1] of [
+      [0, 0, W, 0],
+      [0, D, W, D],
+      [0, 0, 0, D],
+      [W, 0, W, D],
+    ]) {
+      const len = Math.hypot(u1 - u0, v1 - v0);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(u0 === u1 ? band : len + band, u0 === u1 ? len + band : band), bm);
+      m.rotation.x = -Math.PI / 2;
+      m.position.copy(this.P((u0 + u1) / 2, (v0 + v1) / 2, 0.1));
+      this.plotG.add(m);
+    }
+    // dimensions: frontage along the road edge, depth along the left side, with end ticks
+    const dim = (a: THREE.Vector3, b: THREE.Vector3, off: THREE.Vector3, text: string) => {
+      const A = a.clone().add(off),
+        B = b.clone().add(off);
+      const tick = off.clone().normalize().multiplyScalar(0.5);
+      const pts = [A, B, A.clone().sub(tick), A.clone().add(tick), B.clone().sub(tick), B.clone().add(tick)];
+      const ln = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x1b1a17 }));
+      this.plotG.add(ln);
+      const el = document.createElement("div");
+      el.className = "twin-tag twin-tag-dim";
+      el.textContent = text;
+      const o = new CSS2DObject(el);
+      o.position.copy(A.clone().add(B).multiplyScalar(0.5));
+      this.plotG.add(o);
+    };
+    // beacon: finds the plot from far away while the site is still empty
+    this.beacon = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 9, 8), new THREE.MeshBasicMaterial({ color: COL.accent }));
+    pole.position.set(0, 4.5, 0);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.6, 40), new THREE.MeshBasicMaterial({ color: COL.accent, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.14;
+    const bel = document.createElement("div");
+    bel.className = "twin-tag twin-tag-plot";
+    bel.textContent = `Your plot · ${W.toFixed(1)} × ${D.toFixed(1)} m`;
+    const btag = new CSS2DObject(bel);
+    btag.position.set(0, 9.6, 0);
+    this.beacon.add(pole, ring, btag);
+    this.beacon.visible = this.floors.every((f) => !f.group.visible);
+    this.plotG.add(this.beacon);
+    const front = this.P(0, -1).sub(this.P(0, 0)).normalize();
+    const left = this.P(-1, 0).sub(this.P(0, 0)).normalize();
+    dim(this.P(0, 0, 0.15), this.P(W, 0, 0.15), front.clone().multiplyScalar(1.4), `Frontage ${W.toFixed(2)} m`);
+    dim(this.P(0, 0, 0.15), this.P(0, D, 0.15), left.clone().multiplyScalar(this.street === "pattern" ? 0.6 : 1.4), `Depth ${D.toFixed(2)} m`);
   }
 
   /** The allowed envelope: setbacks on the ground, height cap as a glass box. */
@@ -1029,7 +1077,10 @@ export class TwinScene {
         const small = r.w * r.d < 6 || Math.min(r.w, r.d) < 1.8;
         el.className = small ? "twin-room twin-room-sm" : "twin-room";
         el.dataset.area = String(Math.round(r.w * r.d * 10));
-        el.innerHTML = small ? `<b>${esc(r.name.replace(/ \(.*\)$/, ""))}</b>` : `<b>${esc(r.name)}</b><span>${r.w.toFixed(2)} × ${r.d.toFixed(2)} m · ${Math.round(r.w * r.d * 10.764)} sq ft</span>`;
+        // Callout: a dot on the room, a hairline leader, then the words (no tile), like a map label.
+        const words = small ? `<b>${esc(r.name.replace(/ \(.*\)$/, ""))}</b>` : `<b>${esc(r.name)}</b><span>${r.w.toFixed(2)} × ${r.d.toFixed(2)} m · ${Math.round(r.w * r.d * 10.764)} sq ft</span>`;
+        el.style.setProperty("--lead", `${small ? 16 : 22 + (labels.length % 2) * 16}px`);
+        el.innerHTML = `<div class="tr">${words}<i class="tr-line"></i><i class="tr-dot"></i></div>`;
         el.title = `${r.name} · ${r.w.toFixed(2)} × ${r.d.toFixed(2)} m`;
         const o = new CSS2DObject(el);
         o.position.copy(this.B(r.x + r.w / 2, r.y + r.d / 2, base + 0.4));
@@ -1124,6 +1175,7 @@ export class TwinScene {
   /** Construction sequence: month m of the build (null = finished). Returns what is happening. */
   setProgress(month: number | null): string {
     this.clearGroup(this.scaffold);
+    if (this.beacon) this.beacon.visible = month !== null && month < 2;
     const n = this.floors.length;
     if (month === null) {
       if (this.plinth) this.plinth.visible = true;
@@ -1232,6 +1284,10 @@ export class TwinScene {
       // eye level, on the far footpath across the road, looking at the frontage
       street: [new THREE.Vector3(this.W * 0.35, 1.65, roadZ - this.roadW / 2 - 1.1), new THREE.Vector3(0, top * 0.42, -this.D / 2 + 2)],
       context: [new THREE.Vector3(70, 95, -120), new THREE.Vector3(0, 0, 0)],
+      // from across the road, square to the frontage and a little above it
+      hero: [new THREE.Vector3(this.W * 0.3, top + R * 0.72, -R * 1.75), new THREE.Vector3(0, top * 0.3, 0)],
+      // high over the road, square to the plot: front strip, house and rear strip all in view
+      survey: [new THREE.Vector3(this.W * 0.25, top + R * 1.35, -R * 1.2), new THREE.Vector3(0, top * 0.2, this.D * 0.05)],
     };
     const [pos, look] = presets[name];
     const fov = name === "street" ? 60 : 38;

@@ -7,16 +7,17 @@ import type { ViewName } from "../project/twin";
 import type { Sample } from "./useSample";
 
 /**
- * "Watch it happen": a live 3D model of a real Chennai street, driven by scroll
+ * "Watch it happen": a live 3D model of a real Indore street, driven by scroll
  * and read like a camera HUD — viewfinder brackets, a kinetic chapter title on
  * the scene itself, live readouts from the model, and a scrubber timeline.
  */
 
-const PHASES: { key: string; title: string; line: string; body: string; view: ViewName }[] = [
-  { key: "street", title: "The client's street", line: "Read from OpenStreetMap", body: "Real roads, real neighbours, the real plot. Nothing here is a mock-up.", view: "context" },
-  { key: "build", title: "Rising, month by month", line: "4D construction", body: "Footings, slabs, walls, finish: the build sequence played on the actual plot.", view: "aerial" },
-  { key: "roof", title: "Roof off, every room", line: "Plan in 3D", body: "Each room on its real plot, to the centimetre, like an architect's model.", view: "top" },
-  { key: "rules", title: "Every rule, pinned", line: "TN CDBR 2019 check", body: "Height, setbacks, FSI, room sizes, light and air: what you can, cannot, and should do instead.", view: "aerial" },
+/** Each scene has a verb, its own colour, and one word of the title lit in that colour. */
+const PHASES: { key: string; verb: string; title: string; hi: string; line: string; body: string; view: ViewName; c: [string, string] }[] = [
+  { key: "street", verb: "Locate", title: "The client's street", hi: "street", line: "Traced from the satellite photo", body: "The real Vijay Nagar lane: the plot's 7.6 m frontage, the road and the row of neighbours, placed to scale.", view: "context", c: ["#0a9b8a", "#22c1e0"] },
+  { key: "build", verb: "Build", title: "Rising, month by month", hi: "month by month", line: "4D construction", body: "Footings, slabs, walls, finish: the build sequence played on the actual plot, seen from the road.", view: "hero", c: ["#f0581d", "#ffb020"] },
+  { key: "roof", verb: "Design", title: "Roof off, every room", hi: "every room", line: "Plan in 3D", body: "Each room on its real plot, to the centimetre, like an architect's model.", view: "top", c: ["#6d3df5", "#d14cf0"] },
+  { key: "rules", verb: "Verify", title: "Every rule, pinned", hi: "pinned", line: "MP Bhumi Vikas Rules 2012", body: "Height, open spaces, FAR, ground coverage, airport clearance: what passes, what fails, and the fix.", view: "survey", c: ["#e0244f", "#ff7a3d"] },
 ];
 
 export function HeroCity({ sample }: { sample: Sample | null }) {
@@ -51,7 +52,7 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
   const d = sample?.d;
   const home = d?.plan.floors.find((f) => f.use === "home")?.level ?? 0;
   const origin = s ? { u: s.proposal.setbacks.side1, v: s.proposal.setbacks.front } : { u: 0, v: 0 };
-  const pins = phase === 3 && s && d ? rulePinsLite(d) : [];
+  const pins = phase === 3 && s && d ? rulePins(d, s.proposal.setbacks) : [];
   const P = PHASES[phase];
   const month = progress === null ? total : progress;
 
@@ -63,7 +64,7 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
         ? [
             ["lat · long", `${s.pin.lat.toFixed(5)}° N · ${s.pin.lng.toFixed(5)}° E`],
             ["road", `${s.proposal.roadWidthM.toFixed(1)} m · ${s.road?.name ?? "residential"}`],
-            ["buildings", `${sample?.osm.buildings.length ?? 0} within 160 m`],
+            ["frontage", `${s.proposal.plotWidthM.toFixed(1)} m · row plot, party walls both sides`],
             ["plot", `${s.proposal.plotWidthM.toFixed(1)} × ${s.proposal.plotDepthM.toFixed(1)} m · ${Math.round(d.measure.areaSqft).toLocaleString("en-IN")} sq ft`],
           ]
         : phase === 1
@@ -81,17 +82,16 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
                 ["view", "roof off · top"],
               ]
             : [
-                ["checks", `${d.feas.checks.filter((c) => c.status === "pass").length} pass · ${d.feas.checks.filter((c) => c.status !== "pass").length} to confirm`],
-                ["FSI", `${d.feas.fsi.toFixed(2)} of 2.00`],
-                ["setbacks", `F ${s.proposal.setbacks.front} · R ${s.proposal.setbacks.rear} · L ${s.proposal.setbacks.side1} m`],
+                ["checks", `${d.feas.checks.filter((c) => c.status === "pass").length} pass · ${d.feas.checks.filter((c) => c.status === "fail").length} fail · ${d.feas.checks.filter((c) => c.status === "review").length} to confirm`],
                 ["route", d.route.title],
               ];
+  const legend = phase === 3 && d ? pins.map((p) => ({ ...p, check: d.feas.checks.find((c) => c.id === p.id) })) : [];
 
   return (
     <section ref={wrap} id="street" className="golden-grade relative h-[420vh]">
       <div className="sticky top-0 h-[100svh] overflow-hidden">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/media/project/velachery-34.jpg" alt="" className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${sample ? "opacity-0" : "opacity-100"}`} />
+        <img src="/media/project/indore-34.jpg" alt="" className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${sample ? "opacity-0" : "opacity-100"}`} />
         {s && d && sample && (
           <div className="absolute inset-0">
             <TwinCanvas
@@ -102,6 +102,7 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
               osm={sample.osm}
               proposal={s.proposal}
               pin={s.pin}
+              street="pattern"
               plan={d.plan}
               origin={origin}
               focus={phase >= 2 ? home : "all"}
@@ -119,7 +120,7 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
         )}
         {/* warm light + a soft left scrim so the title reads without a box */}
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_90%_at_88%_8%,rgba(255,186,105,.28),transparent_55%)] mix-blend-soft-light" />
-        <div className="pointer-events-none absolute inset-y-0 left-0 w-[50%] bg-gradient-to-r from-[rgba(236,224,206,.8)] via-[rgba(236,224,206,.3)] to-transparent" />
+        <div className="pointer-events-none absolute inset-y-0 left-0 w-[56%] bg-gradient-to-r from-[rgba(244,235,220,.94)] via-[rgba(244,235,220,.55)] to-transparent" />
 
         {/* viewfinder brackets */}
         <div className="pointer-events-none absolute inset-6 sm:inset-10">
@@ -131,7 +132,7 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
             <span className="absolute left-0 top-1/2 h-px w-full bg-[#1f160e]/30" />
           </span>
           <p className="absolute left-12 top-1 flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#1f160e]/60">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-[#d63c52]" /> live 3D · velachery, chennai
+            <span className="h-2 w-2 animate-pulse rounded-full bg-[#d63c52]" /> live 3D · vijay nagar, indore
           </p>
         </div>
 
@@ -139,19 +140,33 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
         <div data-occlude className="absolute left-6 top-[22%] w-[min(560px,calc(100%-48px))] sm:left-16">
           <AnimatePresence mode="wait">
             <motion.div key={P.key} initial="in" animate="on" exit="out">
-              <motion.p variants={{ in: { opacity: 0, y: 10 }, on: { opacity: 1, y: 0 }, out: { opacity: 0, y: -8 } }} className="font-mono text-[12px] uppercase tracking-[0.22em] text-[var(--p-accent)]">
-                Chapter {phase + 1} · {P.line}
-              </motion.p>
-              <h2 className="mt-3 font-serif text-[46px] leading-[0.95] tracking-[-0.02em] text-[#1f160e] sm:text-[72px]">
-                {P.title.split(" ").map((w, i) => (
-                  <span key={w + i} className="mr-[0.22em] inline-block overflow-hidden align-bottom">
-                    <motion.span className="inline-block" variants={{ in: { y: "110%" }, on: { y: 0, transition: { duration: 0.7, delay: i * 0.06, ease: [0.16, 1, 0.3, 1] } }, out: { y: "-110%", transition: { duration: 0.35 } } }}>
-                      {w}
-                    </motion.span>
+              <motion.div variants={{ in: { opacity: 0, y: 10 }, on: { opacity: 1, y: 0 }, out: { opacity: 0, y: -8 } }} className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-2 rounded-full py-1 pl-1 pr-3 text-[12px] font-semibold uppercase tracking-[0.14em] text-white shadow-[0_8px_24px_-10px_var(--ph)]" style={{ background: `linear-gradient(100deg, ${P.c[0]}, ${P.c[1]})`, ["--ph" as string]: P.c[0] }}>
+                  <span className="grid h-6 w-6 place-items-center rounded-full bg-white/95 font-mono text-[11px]" style={{ color: P.c[0] }}>
+                    {phase + 1}
                   </span>
-                ))}
+                  {P.verb}
+                </span>
+                <span className="font-mono text-[11.5px] uppercase tracking-[0.18em] text-[#3d2e21]/75">{P.line}</span>
+              </motion.div>
+              <h2 className="mt-4 font-serif text-[48px] leading-[0.95] tracking-[-0.02em] text-[#140d07] sm:text-[78px]">
+                {P.title.split(" ").map((w, i, all) => {
+                  const lit = P.hi.split(" ").includes(w.replace(/[,.]/g, "")) && all.join(" ").includes(P.hi);
+                  return (
+                    <span key={w + i} className="mr-[0.22em] inline-block overflow-hidden pb-[0.08em] align-bottom">
+                      <motion.span
+                        className={`inline-block ${lit ? "italic" : ""}`}
+                        style={lit ? { backgroundImage: `linear-gradient(100deg, ${P.c[0]}, ${P.c[1]})`, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" } : undefined}
+                        variants={{ in: { y: "110%" }, on: { y: 0, transition: { duration: 0.7, delay: i * 0.06, ease: [0.16, 1, 0.3, 1] } }, out: { y: "-110%", transition: { duration: 0.35 } } }}
+                      >
+                        {w}
+                      </motion.span>
+                    </span>
+                  );
+                })}
               </h2>
-              <motion.p variants={{ in: { opacity: 0 }, on: { opacity: 1, transition: { delay: 0.35 } }, out: { opacity: 0 } }} className="mt-4 max-w-[42ch] text-[16px] leading-relaxed text-[#3d2e21]">
+              <motion.span variants={{ in: { scaleX: 0 }, on: { scaleX: 1, transition: { delay: 0.3, duration: 0.6 } }, out: { scaleX: 0 } }} className="mt-4 block h-[3px] w-24 origin-left rounded-full" style={{ background: `linear-gradient(90deg, ${P.c[0]}, ${P.c[1]})` }} />
+              <motion.p variants={{ in: { opacity: 0 }, on: { opacity: 1, transition: { delay: 0.35 } }, out: { opacity: 0 } }} className="mt-4 max-w-[42ch] text-[17px] font-medium leading-relaxed text-[#2a1d12]">
                 {P.body}
               </motion.p>
             </motion.div>
@@ -159,46 +174,75 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
         </div>
 
         {/* HUD readouts: hairlines, mono type, no card */}
-        <div data-occlude className="absolute bottom-24 right-6 w-[min(330px,calc(100%-48px))] sm:right-14">
-          <div className="border-l border-[#1f160e]/25 pl-4">
-            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#1f160e]/50">model readout</p>
+        <div data-occlude className="absolute bottom-20 right-6 w-[min(340px,calc(100%-48px))] sm:right-14">
+          <div className="rounded-2xl border border-white/70 bg-[rgba(252,246,236,.84)] py-3 pl-4 pr-4 shadow-[0_18px_40px_-18px_rgba(60,35,15,.45)] backdrop-blur-md" style={{ borderLeft: `3px solid ${P.c[0]}` }}>
+            <p className="font-mono text-[10px] uppercase tracking-[0.22em]" style={{ color: P.c[0] }}>model readout</p>
             {reads.map(([k, v], i) => (
               <motion.div key={P.key + k} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.05 * i }} className="mt-2 flex items-baseline justify-between gap-4 border-b border-dashed border-[#1f160e]/15 pb-1.5">
                 <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#6e5c4a]">{k}</span>
                 <span className="truncate text-right font-mono text-[12.5px] font-semibold text-[#1f160e]">{v}</span>
               </motion.div>
             ))}
+            {legend.length > 0 && (
+              <ol className="mt-3 space-y-1.5">
+                {legend.map((p, i) => (
+                  <motion.li key={p.id} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.25 + 0.05 * i }} className="flex items-start gap-2.5">
+                    <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10.5px] font-bold text-white ${p.status === "fail" ? "bg-[#d63c52]" : p.status === "review" ? "bg-[#c98a17]" : "bg-[#2f9e6f]"}`}>{p.n}</span>
+                    <span className="min-w-0 leading-tight">
+                      <span className="block text-[12.5px] font-semibold text-[#1f160e]">{p.title}</span>
+                      {p.check && (
+                        <span className="block truncate font-mono text-[10.5px] text-[#6e5c4a]">
+                          {p.check.proposed.replace(/ \(.*\)$/, "")} · {p.check.required.replace(/ \(.*\)$/, "").replace(/;.*$/, "")}
+                        </span>
+                      )}
+                    </span>
+                  </motion.li>
+                ))}
+              </ol>
+            )}
           </div>
         </div>
 
         {/* scrubber timeline */}
         <div data-occlude className="absolute inset-x-6 bottom-8 sm:inset-x-16">
           <div className="relative h-px bg-[#1f160e]/20">
-            <div className="absolute left-0 bg-[var(--p-accent)]" style={{ width: `${Math.min(100, p01 * 100)}%`, height: 2, top: -0.5 }} />
+            <div className="absolute left-0 rounded-full" style={{ width: `${Math.min(100, p01 * 100)}%`, height: 3, top: -1, background: `linear-gradient(90deg, ${PHASES[0].c[0]}, ${PHASES[1].c[0]}, ${PHASES[2].c[0]}, ${PHASES[3].c[0]})` }} />
           </div>
           <div className="mt-2 grid grid-cols-4">
             {PHASES.map((x, i) => (
-              <p key={x.key} className={`font-mono text-[10.5px] uppercase tracking-[0.14em] transition-colors ${i === phase ? "text-[var(--p-accent)]" : "text-[#1f160e]/40"}`}>
-                {String(i + 1).padStart(2, "0")} {x.line}
+              <p key={x.key} className="flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] transition-colors" style={{ color: i === phase ? x.c[0] : "rgba(31,22,14,.45)", fontWeight: i === phase ? 700 : 400 }}>
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: i <= phase ? x.c[0] : "rgba(31,22,14,.25)" }} />
+                {String(i + 1).padStart(2, "0")} {x.verb}
               </p>
             ))}
           </div>
         </div>
 
-        <p className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] text-[#6e5c4a]">Streets © OpenStreetMap contributors · sample plot</p>
+        <p className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] text-[#6e5c4a]">Street drawn from the plot pattern on the satellite photo · neighbour heights typical · sample plot</p>
       </div>
     </section>
   );
 }
 
-/** Pins for the hero: the project's own failing/review items, cheaply. */
-function rulePinsLite(d: Sample["d"]) {
-  const top = d.plan.floors.filter((f) => f.use !== "terrace").slice(-1)[0]?.level ?? 0;
-  const pins = [
-    { id: "h", n: 1, status: "pass" as const, title: "Height", x: d.plan.w / 2, y: d.plan.d / 2, floor: top },
-    { id: "f", n: 2, status: "pass" as const, title: "FSI", x: d.plan.w * 0.25, y: d.plan.d * 0.3, floor: d.plan.floors[0].level },
-  ];
-  const rv = d.feas.checks.filter((c) => c.status !== "pass");
-  rv.forEach((c, i) => pins.push({ id: c.id, n: 3 + i, status: (c.status === "fail" ? "fail" : "review") as never, title: c.title, x: d.plan.w * (0.7 - i * 0.2), y: d.plan.d * 0.7, floor: top }));
-  return pins;
+/** Pins for the hero: every check, placed where it applies on the model (plan coordinates). */
+function rulePins(d: Sample["d"], sb: { front: number; rear: number }) {
+  const floors = d.plan.floors.filter((f) => f.use !== "terrace");
+  const top = floors.slice(-1)[0]?.level ?? 0;
+  const g = floors[0]?.level ?? 0;
+  const W = d.plan.w,
+    D = d.plan.d;
+  const at: Record<string, [number, number, number]> = {
+    height: [W * 0.5, D * 0.45, top],
+    front: [W * 0.3, -sb.front / 2, g],
+    rear: [W * 0.6, D + sb.rear / 2, g],
+    fsi: [W * 0.25, D * 0.3, top],
+    coverage: [W * 0.75, D * 0.6, g],
+    aai: [W * 0.7, D * 0.2, top],
+  };
+  const order = ["coverage", "fsi", "aai", "height", "front", "rear"];
+  const checks = order.map((id) => d.feas.checks.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c);
+  return checks.map((c, i) => {
+    const [x, y, floor] = at[c.id] ?? [W / 2, D / 2, top];
+    return { id: c.id, n: i + 1, status: (c.status === "fail" ? "fail" : c.status === "pass" ? "pass" : "review") as "fail" | "review" | "pass", title: c.title, x, y, floor };
+  });
 }

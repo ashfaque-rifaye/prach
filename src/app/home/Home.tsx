@@ -18,7 +18,7 @@ const HeroCity = dynamic(() => import("./HeroCity").then((m) => m.HeroCity), {
   loading: () => (
     <section className="relative h-[100svh]">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/media/project/velachery-34.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
+      <img src="/media/project/indore-34.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
     </section>
   ),
 });
@@ -27,6 +27,8 @@ const rise = { initial: { opacity: 0, y: 40 }, whileInView: { opacity: 1, y: 0 }
 
 export default function Home() {
   const sample = useSample("velachery");
+  // The live 3D story runs on the Indore sample (the city of the finale).
+  const indore = useSample("indore");
   return (
     <div className="proj relative -mb-36 -mt-[max(18px,env(safe-area-inset-top))] ml-[calc(50%-50vw)] w-screen overflow-x-clip">
       {/* nav */}
@@ -59,7 +61,7 @@ export default function Home() {
       <Welcome />
       <HeroFilm />
 
-      <HeroCity sample={sample} />
+      <HeroCity sample={indore} />
 
       <DataStory />
 
