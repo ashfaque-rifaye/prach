@@ -383,7 +383,7 @@ export default function Project() {
 
       <main className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3 lg:flex-row">
         {/* canvas */}
-        <section data-coach={canvasKind === "map" ? "map" : "canvas"} className="relative h-[58vh] shrink-0 overflow-hidden rounded-[26px] border border-[var(--p-line)] bg-[#e9e2d6] lg:h-auto lg:flex-1">
+        <section data-coach={canvasKind === "map" ? "map" : "canvas"} className="relative h-[44svh] shrink-0 overflow-hidden rounded-[22px] border border-[var(--p-line)] bg-[#e9e2d6] lg:h-auto lg:flex-1 lg:rounded-[26px]">
           {canvasKind === "map" && (
             <MapCanvas mode={step === "pin" ? "pin" : "frame"} pin={pin} corners={state?.corners ?? null} osm={osm} onPin={(p) => setPin(p)} onCorners={setCorners} />
           )}
@@ -443,7 +443,7 @@ export default function Project() {
                   <LoaderCircle className="animate-spin text-[var(--p-muted)]" />
                 </div>
               )}
-              <p className="pointer-events-none absolute bottom-2 left-3 text-[10px] text-[var(--p-muted)]">{PLACES.find((p) => p.id === state.placeId)?.street === "pattern" ? "Street drawn from the plot pattern on the satellite photo · neighbour heights typical, not surveyed" : "Streets and footprints © OpenStreetMap contributors · heights estimated unless mapped"}</p>
+              <p className="pointer-events-none absolute bottom-2 left-3 hidden text-[10px] text-[var(--p-muted)] lg:block">{PLACES.find((p) => p.id === state.placeId)?.street === "pattern" ? "Street drawn from the plot pattern on the satellite photo · neighbour heights typical, not surveyed" : "Streets and footprints © OpenStreetMap contributors · heights estimated unless mapped"}</p>
             </>
           )}
           {canvasKind === "plan" && state && d && <PlanBoard state={state} d={d} origin={origin} picked={picked} setPicked={setPicked} update={update} />}
@@ -461,13 +461,13 @@ export default function Project() {
         </section>
 
         {/* panel */}
-        <aside className="p-scroll flex min-h-0 w-full shrink-0 flex-col overflow-y-auto rounded-[26px] border border-[var(--p-line)] bg-[#f6f1e8] lg:w-[420px]">
-          <div className="sticky top-0 z-10 border-b border-[var(--p-line)] bg-[#f6f1e8]/95 px-5 pb-3 pt-4 backdrop-blur">
+        <aside className="p-scroll flex min-h-0 w-full flex-1 flex-col overflow-y-auto rounded-[22px] border border-[var(--p-line)] bg-[#f6f1e8] lg:w-[420px] lg:flex-none lg:shrink-0 lg:rounded-[26px]">
+          <div className="sticky top-0 z-10 border-b border-[var(--p-line)] bg-[#f6f1e8]/95 px-4 pb-2.5 pt-3 backdrop-blur sm:px-5 sm:pb-3 sm:pt-4">
             <p className="p-kicker">
               Step {STEPS[idx].n} of 7{state ? ` · ${PLACES.find((p) => p.id === state.placeId)?.area ?? "Your address"}` : ""}
             </p>
-            <h2 className="mt-0.5 text-[22px] font-semibold tracking-tight">{STEPS[idx].title}</h2>
-            <p className="mt-0.5 text-[12.5px] text-[var(--p-muted)]">{STEPS[idx].desc}</p>
+            <h2 className="mt-0.5 text-[19px] font-semibold tracking-tight sm:text-[22px]">{STEPS[idx].title}</h2>
+            <p className="mt-0.5 hidden text-[12.5px] text-[var(--p-muted)] sm:block">{STEPS[idx].desc}</p>
           </div>
           <div className="flex-1 space-y-6 px-5 py-5">
             {step === "pin" && <PinPanel pin={pin} state={state} busy={!!busy} onPlace={(p) => start(p.at, p.address, p)} onAddress={(at, label) => start(at, label)} onUsePin={() => pin && start(pin, `Dropped pin ${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}`)} setPin={setPin} />}

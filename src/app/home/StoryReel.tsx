@@ -1,7 +1,7 @@
 "use client";
 
 import { Icon3D } from "@/components/Icon3D";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/react";
@@ -29,6 +29,20 @@ const SCENES = [
 
 const ACC = "#e8501e";
 
+/** Phones get a taller stage and stacked scenes (md breakpoint, matches Tailwind). */
+const NARROW = "(max-width: 767px)";
+function useNarrow() {
+  return useSyncExternalStore(
+    (f) => {
+      const m = window.matchMedia(NARROW);
+      m.addEventListener("change", f);
+      return () => m.removeEventListener("change", f);
+    },
+    () => window.matchMedia(NARROW).matches,
+    () => false,
+  );
+}
+
 export function StoryReel({ sample }: { sample: Sample | null }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [i, setI] = useState(0);
@@ -47,7 +61,7 @@ export function StoryReel({ sample }: { sample: Sample | null }) {
   };
   return (
     <section id="story" ref={wrap} className="relative" style={{ height: `${SCENES.length * 90 + 60}vh` }}>
-      <div className="sticky top-0 flex h-[100svh] flex-col justify-center px-4 pb-8 pt-20 md:px-10">
+      <div className="sticky top-0 flex h-[100svh] flex-col justify-center px-4 pb-6 pt-[76px] md:px-10 md:pb-8 md:pt-20">
         <div className="mx-auto grid w-full max-w-[1280px] items-center gap-8 md:grid-cols-[300px_1fr]">
           {/* timeline: every step, the live one opens */}
           <div className="relative hidden md:block">
@@ -87,18 +101,26 @@ export function StoryReel({ sample }: { sample: Sample | null }) {
               <Icon3D name={SCENES[i].icon} size={40} />
               <div>
                 <p className="font-mono text-[11px] text-[var(--p-accent)]">Step {SCENES[i].n} of 07</p>
-                <p className="font-serif text-[26px] leading-none">{SCENES[i].title}</p>
+                <p className="font-serif text-[24px] leading-none">{SCENES[i].title}</p>
               </div>
             </div>
-            <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[28px] bg-[#ece9e3] shadow-[0_40px_120px_-40px_rgba(60,40,20,.55)] ring-1 ring-black/5">
+            <div className="relative aspect-[4/5] max-h-[calc(100svh-250px)] w-full overflow-hidden rounded-[22px] md:aspect-[16/10] md:max-h-none md:rounded-[28px] bg-[#ece9e3] shadow-[0_40px_120px_-40px_rgba(60,40,20,.55)] ring-1 ring-black/5">
               <AnimatePresence mode="sync">
                 <motion.div key={i} className="absolute inset-0" initial={{ opacity: 0, scale: 1.03 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}>
                   <Scene k={i} t={local} sample={sample} />
                 </motion.div>
               </AnimatePresence>
-              <div className="pointer-events-none absolute inset-0 rounded-[28px] ring-1 ring-inset ring-white/50" />
+              <div className="pointer-events-none absolute inset-0 rounded-[22px] ring-1 md:rounded-[28px] ring-inset ring-white/50" />
             </div>
             <p className="mt-3 text-[13px] leading-snug text-[var(--p-muted)] md:hidden">{SCENES[i].body}</p>
+            <div className="mt-3 flex items-center gap-1.5 md:hidden">
+              {SCENES.map((x, k) => (
+                <button key={x.n} aria-label={x.title} onClick={() => jump(k)} className="h-1.5 rounded-full transition-all" style={{ width: k === i ? 22 : 8, background: k <= i ? ACC : "rgba(31,22,14,.18)" }} />
+              ))}
+              <Link href={`/project?place=indore&step=${SCENES[i].step}`} className="ml-auto inline-flex items-center gap-1 rounded-full bg-[#1f160e] px-3 py-1.5 text-[12px] font-semibold text-white">
+                Try it <ArrowRight size={12} />
+              </Link>
+            </div>
           </div>
         </div>
       </div>
@@ -124,7 +146,6 @@ function Read({ children, className = "", dark = false }: { children: React.Reac
 const fmt = (n: number, d = 5) => n.toFixed(d);
 
 function Scene({ k, t, sample }: { k: number; t: number; sample: Sample | null }) {
-  const d = sample?.d;
   const s = sample?.state;
   switch (k) {
     case 0:
@@ -136,10 +157,10 @@ function Scene({ k, t, sample }: { k: number; t: number; sample: Sample | null }
             <span className="pin-ripple absolute -left-6 -top-6 h-12 w-12 rounded-full bg-[var(--p-accent)]/40" />
             <MapPin size={44} className="pin-drop relative -left-[22px] -top-[44px] fill-[var(--p-accent)] text-white drop-shadow-xl" />
           </div>
-          <div className="hero-glass absolute left-5 top-5 flex items-center gap-2 rounded-full px-3.5 py-2 text-[12.5px] font-semibold">
+          <div className="hero-glass absolute left-3 top-3 flex max-w-[calc(100%-24px)] items-center gap-2 rounded-full px-3 py-2 text-[12px] font-semibold md:left-5 md:top-5 md:px-3.5 md:text-[12.5px]">
             <MapPin size={14} className="text-[var(--p-accent)]" /> <span className="typing">Scheme 54, Vijay Nagar, Indore 452010</span>
           </div>
-          <Read dark className="bottom-5 left-5">
+          <Read dark className="bottom-4 left-4 right-4 flex-wrap md:bottom-5 md:left-5 md:right-auto">
             <span className="h-2 w-2 rounded-full bg-[#ff8a5c]" />
             {s ? `${fmt(s.pin.lat)}° N · ${fmt(s.pin.lng)}° E` : "22.75243° N · 75.89482° E"} · Madhya Pradesh · IMC zone
           </Read>
@@ -163,8 +184,8 @@ function Scene({ k, t, sample }: { k: number; t: number; sample: Sample | null }
           <div className="absolute inset-y-0 w-[2px] bg-white shadow-[0_0_24px_rgba(255,255,255,.9)]" style={{ left: `${100 - w}%` }}>
             <span className="absolute left-1/2 top-1/2 grid h-9 w-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white text-[13px] shadow-lg">⇆</span>
           </div>
-          <Read className="left-5 top-5">3D MODEL · ROOF OFF</Read>
-          <Read dark className="right-5 top-5">PHOTOREAL · AI</Read>
+          <Read className="left-3 top-3 md:left-5 md:top-5">3D MODEL · ROOF OFF</Read>
+          <Read dark className="right-3 top-3 md:right-5 md:top-5">PHOTOREAL · AI</Read>
         </>
       );
     }
@@ -177,6 +198,7 @@ function Scene({ k, t, sample }: { k: number; t: number; sample: Sample | null }
 
 /** Frame: the boundary drawn with architect dimension lines and a GPS point at every corner. */
 function FrameScene({ t, sample }: { t: number; sample: Sample | null }) {
+  const narrow = useNarrow();
   const s = sample?.state;
   const W = s?.proposal.plotWidthM ?? 7.6;
   const D = s?.proposal.plotDepthM ?? 18.3;
@@ -231,25 +253,36 @@ function FrameScene({ t, sample }: { t: number; sample: Sample | null }) {
         {pts.map((p, j) => (
           <g key={j}>
             <circle cx={p.x} cy={p.y} r="0.95" fill="#fff" stroke={ACC} strokeWidth="0.45" />
-            <line x1={p.x} y1={p.y} x2={p.x + (p.side === "l" ? -3 : 3)} y2={p.y + (p.top ? 3.5 : -3.5)} stroke="#fffaf2" strokeWidth="0.15" />
-            <text x={p.x + (p.side === "l" ? -3.3 : 3.3)} y={p.y + (p.top ? 4.6 : -4.6)} textAnchor={p.side === "l" ? "end" : "start"} fontSize="1.35" fontFamily="ui-monospace, monospace" fontWeight="600" fill="#fffaf2" style={{ paintOrder: "stroke", stroke: "rgba(0,0,0,.6)", strokeWidth: 0.35 }}>
+            {!narrow && <line x1={p.x} y1={p.y} x2={p.x + (p.side === "l" ? -3 : 3)} y2={p.y + (p.top ? 3.5 : -3.5)} stroke="#fffaf2" strokeWidth="0.15" />}
+            <text x={p.x + (p.side === "l" ? (narrow ? -1.6 : -3.3) : narrow ? 1.6 : 3.3)} y={p.y + (narrow ? (p.top ? 2.6 : -1.4) : p.top ? 4.6 : -4.6)} textAnchor={p.side === "l" ? "end" : "start"} fontSize="1.35" fontFamily="ui-monospace, monospace" fontWeight="600" fill="#fffaf2" style={{ paintOrder: "stroke", stroke: "rgba(0,0,0,.6)", strokeWidth: 0.35 }}>
               <tspan fontWeight="800" fill="#ffb48f">{["A", "B", "C", "D"][j]} </tspan>
-              {p.ll ? `${fmt(p.ll.lat, 6)}, ${fmt(p.ll.lng, 6)}` : "…"}
+              {narrow ? "" : p.ll ? `${fmt(p.ll.lat, 6)}, ${fmt(p.ll.lng, 6)}` : "…"}
             </text>
           </g>
         ))}
       </svg>
-      <div className="absolute bottom-5 left-5 text-white [text-shadow:0_2px_12px_rgba(0,0,0,.6)]">
-        <p className="font-mono text-[40px] font-semibold leading-none">{shown.toLocaleString("en-IN")}</p>
+      {narrow && (
+        <div className="absolute bottom-3 right-3 rounded-xl bg-black/50 px-2.5 py-2 font-mono text-[9.5px] leading-[1.5] text-white backdrop-blur-sm">
+          <p className="mb-0.5 text-[8.5px] uppercase tracking-[0.14em] text-white/70">4 corners · WGS 84</p>
+          {pts.map((p, j) => (
+            <p key={j}>
+              <b className="text-[#ffb48f]">{["A", "B", "C", "D"][j]}</b> {p.ll ? `${fmt(p.ll.lat, 6)}, ${fmt(p.ll.lng, 6)}` : "…"}
+            </p>
+          ))}
+        </div>
+      )}
+      <div className="absolute bottom-4 left-4 text-white [text-shadow:0_2px_12px_rgba(0,0,0,.6)] md:bottom-5 md:left-5">
+        <p className="font-mono text-[32px] font-semibold leading-none md:text-[40px]">{shown.toLocaleString("en-IN")}</p>
         <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] opacity-90">sq ft · {(W * D).toFixed(1)} m²</p>
       </div>
-      <p className="absolute bottom-2 right-5 font-mono text-[10px] uppercase tracking-[0.14em] text-white [text-shadow:0_1px_8px_rgba(0,0,0,.8)]">4 vertices · WGS 84 · ULPIN-ready</p>
+      <p className="absolute bottom-2 right-5 hidden font-mono text-[10px] uppercase md:block tracking-[0.14em] text-white [text-shadow:0_1px_8px_rgba(0,0,0,.8)]">4 vertices · WGS 84 · ULPIN-ready</p>
     </>
   );
 }
 
 /** Read 100 m around: the real OpenStreetMap neighbourhood as a radar, with what it means for the plot. */
 function SiteRadar({ sample, t }: { sample: Sample | null; t: number }) {
+  const narrow = useNarrow();
   const s = sample?.state;
   const d = sample?.d;
   const data = useMemo(() => {
@@ -274,7 +307,7 @@ function SiteRadar({ sample, t }: { sample: Sample | null; t: number }) {
   const reveal = Math.min(1, t * 2.2);
   return (
     <div className="absolute inset-0 bg-[#f4efe6]">
-      <svg viewBox="0 0 100 62.5" className="absolute inset-0 h-full w-full">
+      <svg viewBox={narrow ? "33 0.5 62 62" : "0 0 100 62.5"} className={narrow ? "absolute inset-x-0 top-0 h-[60%] w-full" : "absolute inset-0 h-full w-full"}>
         {data && (
           <>
             <defs>
@@ -318,6 +351,27 @@ function SiteRadar({ sample, t }: { sample: Sample | null; t: number }) {
         )}
       </svg>
       {/* readings on the left, no boxes */}
+      {narrow ? (
+        <div className="absolute inset-x-0 bottom-0 border-t border-[#1f160e]/10 bg-[#f4efe6] px-4 pb-3 pt-3">
+          <p className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[var(--p-accent)]">Read from OpenStreetMap</p>
+          <div className="mt-1.5 grid grid-cols-3 gap-2">
+            {[
+              [String(data?.within ?? "…"), "buildings in 100 m"],
+              [`${s?.proposal.roadWidthM.toFixed(1) ?? "…"} m`, "road in front"],
+              [air ? `${air.km.toFixed(1)} km` : "…", `to ${air?.code ?? "IDR"} airport`],
+            ].map(([a, b]) => (
+              <div key={b}>
+                <p className="font-serif text-[22px] leading-none text-[#140d07]">{a}</p>
+                <p className="mt-0.5 text-[10.5px] leading-tight text-[#5b4a3a]">{b}</p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-[11.5px] font-semibold leading-snug text-[#140d07]">
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#23875c]">Rules allow · </span>
+            {d ? `${d.feas.envelope.maxHeightM} m high · front ${d.feas.envelope.front} m · rear ${d.feas.envelope.rear} m open` : "…"}
+          </p>
+        </div>
+      ) : (
       <div className="absolute left-6 top-6 w-[38%] space-y-3.5">
         <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[var(--p-accent)]">Read from OpenStreetMap</p>
         {[
@@ -337,7 +391,8 @@ function SiteRadar({ sample, t }: { sample: Sample | null; t: number }) {
           </p>
         </motion.div>
       </div>
-      <p className="absolute bottom-3 right-5 font-mono text-[10px] text-[#6e5c4a]">● your plot · ▲ airport direction · darker = 3+ floors</p>
+      )}
+      <p className="absolute bottom-3 right-5 hidden font-mono text-[10px] text-[#6e5c4a] md:block">● your plot · ▲ airport direction · darker = 3+ floors</p>
     </div>
   );
 }
@@ -348,29 +403,29 @@ function PlanAI({ sample, t }: { sample: Sample | null; t: number }) {
   const steps = ["Read the plot: 7.6 × 18.3 m, MP Bhumi Vikas Rules", "Drafted 3 layouts that keep every open space", "Chose B: most daylight, every room above minimum", "Your architect's PDF? Gemini reads it into rooms"];
   const n = Math.min(steps.length, Math.floor(t * 6) + 1);
   return (
-    <div className="paper-grid absolute inset-0 grid grid-cols-[1fr_1.05fr] grid-rows-[minmax(0,1fr)]">
-      <div className="relative flex flex-col justify-center gap-3 p-6">
-        <div className="max-w-[300px] self-end rounded-2xl rounded-br-md bg-[#1f160e] px-4 py-3 text-[13px] leading-snug text-white shadow-lg">Parents on the ground floor, our family above. 2BHK each, a pooja corner, one car.</div>
+    <div className="paper-grid absolute inset-0 grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[1fr_1.05fr] md:grid-rows-[minmax(0,1fr)]">
+      <div className="relative flex flex-col justify-center gap-2 p-4 pb-0 md:gap-3 md:p-6">
+        <div className="max-w-[300px] self-end rounded-2xl rounded-br-md bg-[#1f160e] px-3.5 py-2.5 text-[12px] leading-snug md:px-4 md:py-3 md:text-[13px] text-white shadow-lg">Parents on the ground floor, our family above. 2BHK each, a pooja corner, one car.</div>
         <div className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.18em] text-[var(--p-accent)]">
           <Sparkles size={13} /> Prach planner · rule-aware
         </div>
-        <ol className="space-y-2">
+        <ol className="space-y-1 md:space-y-2">
           {steps.slice(0, n).map((x, j) => (
-            <motion.li key={x} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex items-start gap-2 text-[13px] leading-snug text-[#2a1d12]">
+            <motion.li key={x} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex items-start gap-2 text-[12px] leading-snug text-[#2a1d12] md:text-[13px]">
               <span className="mt-1 h-2 w-2 shrink-0 rounded-full" style={{ background: j === n - 1 && n < steps.length ? "#ffb020" : "#23875c" }} />
               {x}
             </motion.li>
           ))}
         </ol>
-        <p className="mt-1 text-[11px] text-[var(--p-muted)]">Layouts come from a rule engine, so every wall is checkable. AI reads drawings and answers “why this layout?”.</p>
+        <p className="mt-1 hidden text-[11px] text-[var(--p-muted)] md:block">Layouts come from a rule engine, so every wall is checkable. AI reads drawings and answers “why this layout?”.</p>
       </div>
-      <div className="relative min-h-0 overflow-hidden p-4 pt-12">
+      <div className="relative min-h-0 overflow-hidden p-3 pt-10 md:p-4 md:pt-12">
         {d ? (
           <div className="plan-reveal h-full w-full">
             <FloorSvg plan={d.plan} floor={d.plan.floors.find((f) => f.use === "home") ?? d.plan.floors[0]} className="h-full w-full" />
           </div>
         ) : null}
-        <span className="absolute right-4 top-4 rounded-full bg-[#1f160e] px-3 py-1 font-mono text-[11px] text-white">Option B · 2BHK · G+1</span>
+        <span className="absolute right-3 top-3 rounded-full bg-[#1f160e] px-3 py-1 font-mono text-[10.5px] text-white md:right-4 md:top-4 md:text-[11px]">Option B · 2BHK · G+1</span>
       </div>
     </div>
   );
@@ -378,6 +433,7 @@ function PlanAI({ sample, t }: { sample: Sample | null; t: number }) {
 
 /** Rules on the house: callouts with leaders to the left and right of the plan, no tiles. */
 function RuleScene({ sample }: { sample: Sample | null }) {
+  const narrow = useNarrow();
   const d = sample?.d;
   const SHORT: Record<string, string> = { coverage: "Ground coverage", fsi: "Floor area ratio", aai: "Airport height", height: "Building height", front: "Front open space", rear: "Rear open space" };
   const cut = (x: string) => x.replace(/ \(.*\)$/, "").replace(/;.*$/, "").replace(/ normally permissible| base$/g, "").trim();
@@ -398,6 +454,42 @@ function RuleScene({ sample }: { sample: Sample | null }) {
   const rowsL = checks.filter((c) => at[c.id]?.[2] === "l");
   const rowsR = checks.filter((c) => at[c.id]?.[2] === "r");
   const labelY = (k: number, n: number) => 18 + (k * 64) / Math.max(1, n - 1 || 1);
+  if (narrow) {
+    // phone: numbered dots on the plate, the readings listed underneath
+    return (
+      <div className="absolute inset-0 flex flex-col bg-[#f4efe6]">
+        <div className="relative min-h-0 flex-1">
+          <div className="relative mx-auto aspect-[4/3] h-full max-w-full">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/media/reel/indore-3d-top.jpg" alt="" className="absolute inset-0 h-full w-full object-contain" draggable={false} />
+            {checks.map((c, j) => (
+              <span key={c.id} className="rule-row absolute grid h-5 w-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full font-mono text-[10px] font-bold text-white ring-2 ring-white" style={{ left: `${at[c.id][0] * 100}%`, top: `${at[c.id][1] * 100}%`, background: col(c.status), animationDelay: `${0.1 + j * 0.08}s` }}>
+                {j + 1}
+              </span>
+            ))}
+          </div>
+        </div>
+        <ol className="grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-[#1f160e]/10 px-3 py-2.5">
+          {checks.map((c, j) => (
+            <li key={c.id} className="rule-row flex items-start gap-1.5" style={{ animationDelay: `${0.2 + j * 0.08}s` }}>
+              <span className="mt-[1px] grid h-4 w-4 shrink-0 place-items-center rounded-full font-mono text-[9px] font-bold text-white" style={{ background: col(c.status) }}>
+                {j + 1}
+              </span>
+              <span className="min-w-0 leading-tight">
+                <span className="block text-[11px] font-semibold text-[#140d07]">{SHORT[c.id] ?? c.title}</span>
+                <span className="block truncate font-mono text-[9.5px]" style={{ color: col(c.status) }}>
+                  {c.status === "pass" ? "pass" : c.status === "fail" ? "fail" : "confirm"} · {c.id === "aai" ? "NOCAS" : cut(c.proposed)}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ol>
+        <p className="bg-[#1f160e] px-3 py-1.5 text-center font-mono text-[10px] text-white">
+          <span className="text-[#7fd3a8]">{counts[0]} pass</span> · <span className="text-[#ff8a8a]">{counts[1]} fail</span> · <span className="text-[#f3c46a]">{counts[2]} confirm</span> <span className="opacity-60">· MP rules 2012</span>
+        </p>
+      </div>
+    );
+  }
   return (
     <>
       <Img src="/media/reel/indore-3d-top.jpg" fit="height" className="brightness-[.98]" />
@@ -445,7 +537,7 @@ function Approval() {
       .catch(() => {});
   }, []);
   return (
-    <div className="absolute inset-0 grid grid-cols-2 gap-3 bg-[#f3ede3] p-4 sm:p-6">
+    <div className="absolute inset-0 grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-3 bg-[#f3ede3] p-3 md:grid-cols-2 md:grid-rows-1 md:p-6">
       <div className="relative overflow-hidden rounded-2xl bg-white shadow-xl ring-1 ring-black/5">
         <div className="bg-[var(--p-ink)] px-4 py-3 text-[#fbf8f2]">
           <p className="text-[10px] uppercase tracking-[.14em] opacity-70">Indore Municipal Corporation · ABPAS</p>
@@ -455,9 +547,9 @@ function Approval() {
           <p>G+1 · 6.45 m · 2 units · Scheme 54, Vijay Nagar</p>
           <p className="text-[var(--p-muted)]">Front 3.0 · rear 1.5 m open · party walls both sides</p>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          {qr && <img src={qr} alt="QR to the as-built walk-around" className="mt-2 h-24 w-24 rounded-lg" />}
+          {qr && <img src={qr} alt="QR to the as-built walk-around" className="mt-2 h-16 w-16 rounded-lg md:h-24 md:w-24" />}
         </div>
-        <div className="stamp absolute bottom-5 right-4 flex items-center gap-1.5 rounded-xl border-[3px] border-[var(--p-pass)] px-3 py-1.5 font-mono text-[15px] font-bold uppercase tracking-wider text-[var(--p-pass)]">
+        <div className="stamp absolute bottom-3 right-3 flex items-center gap-1.5 rounded-xl border-[3px] border-[var(--p-pass)] px-2.5 py-1 font-mono text-[13px] md:bottom-5 md:right-4 md:px-3 md:py-1.5 md:text-[15px] font-bold uppercase tracking-wider text-[var(--p-pass)]">
           <BadgeCheck size={16} /> Approved
         </div>
       </div>

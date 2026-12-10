@@ -260,16 +260,24 @@ export function TwinPanel({ state, d, view, setView, twin, picked, setPicked, up
 }
 
 const FILMS = new Set(["velachery"]);
+type Shot = "top" | "34" | "front" | "film";
 
 /** The reel's "3D render to photo": an AI photoreal made from this exact 3D frame, plus films. */
 function PhotoReal({ id }: { id: string }) {
-  const [v, setV] = useState<"top" | "34" | "film">("top");
-  const ok = useMedia(`/media/project/${id}-top.jpg`, `/media/project/${id}-34.jpg`);
+  const top = useMedia(`/media/project/${id}-top.jpg`);
+  const aerial = useMedia(`/media/project/${id}-34.jpg`);
+  const front = useMedia(`/media/project/${id}-front.jpg`);
   // Only Velachery has films; probing the others just produced 404s.
   const films = useMedia(...(FILMS.has(id) ? [`/media/project/${id}-flyin.mp4`] : []));
-  if (!ok) return null;
-  const opts: ["top" | "34" | "film", string][] = [["top", "Roof off"], ["34", "Aerial"]];
+  const opts: [Shot, string][] = [];
+  if (top) opts.push(["top", "Roof off"]);
+  if (aerial) opts.push(["34", "Aerial"]);
+  if (front) opts.push(["front", "Front"]);
   if (films) opts.push(["film", "Films"]);
+  const [pick, setV] = useState<Shot | null>(null);
+  if (!opts.length || (opts.length === 1 && films)) return null;
+  const v = pick && opts.some(([k]) => k === pick) ? pick : opts[0][0];
+  const name = v === "top" ? "roof-off view" : v === "front" ? "front view" : "aerial view";
   return (
     <Section kicker="3D render → photo" title="See it photoreal" right={<Seg small value={v} options={opts} onChange={setV} />}>
       {v === "film" ? (
@@ -280,7 +288,7 @@ function PhotoReal({ id }: { id: string }) {
       ) : (
         <div className="relative overflow-hidden rounded-2xl ring-1 ring-[var(--p-line)]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={`/media/project/${id}-${v}.jpg`} alt={`Photoreal ${v === "top" ? "roof-off view" : "aerial view"} of this design`} className="block w-full" />
+          <img src={`/media/project/${id}-${v}.jpg`} alt={`Photoreal ${name} of this design`} className="block w-full" />
           <figure className="absolute bottom-2 left-2 w-[30%] overflow-hidden rounded-lg bg-[#efe9df] shadow-lg ring-2 ring-white">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={`/media/project/${id}-${v}-plate.jpg`} alt="The 3D model frame it was made from" className="block w-full" onError={(e) => ((e.currentTarget.closest("figure") as HTMLElement).style.display = "none")} />

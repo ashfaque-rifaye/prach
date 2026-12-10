@@ -90,15 +90,15 @@ export default function Home() {
             </div>
             <p className="max-w-[46ch] text-[14px] text-[var(--p-muted)]">Real streets from the satellite photo and OpenStreetMap; plots, owners and survey numbers are samples. Two states, four approval routes: IMC fast-track and regular in Indore, CMDA and self-certified in Chennai.</p>
           </motion.div>
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="-mx-4 mt-8 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:px-0 sm:pb-0 xl:grid-cols-4">
             {PLACES.map((p, k) => (
-              <motion.div key={p.id} {...rise} transition={{ ...rise.transition, delay: k * 0.08 }}>
-                <Link href={`/project?place=${p.id}&step=3d`} className="group block overflow-hidden rounded-[26px] bg-[var(--p-card)] shadow-[0_24px_60px_-30px_rgba(60,40,20,.5)] ring-1 ring-black/5">
+              <motion.div key={p.id} {...rise} transition={{ ...rise.transition, delay: k * 0.08 }} className="w-[84%] shrink-0 snap-center sm:w-auto">
+                <Link href={`/project?place=${p.id}&step=3d`} className="group block h-full overflow-hidden rounded-[26px] bg-[var(--p-card)] shadow-[0_24px_60px_-30px_rgba(60,40,20,.5)] ring-1 ring-black/5">
                   <div className="relative aspect-[4/3] overflow-hidden">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={p.photo} alt={`AI photoreal of the ${p.area} sample project`} className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.06]" />
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {p.photo.endsWith("-34.jpg") && <img src={`/media/project/${p.id}-top.jpg`} alt="" className="absolute inset-0 h-full w-full object-cover opacity-0 transition duration-700 group-hover:opacity-100" />}
+                    {p.photo.endsWith("-34.jpg") && <img src={p.hover ?? `/media/project/${p.id}-top.jpg`} alt="" className="absolute inset-0 h-full w-full object-cover opacity-0 transition duration-700 group-hover:opacity-100" />}
                     <span className={`absolute left-3 top-3 rounded-full px-3 py-1 text-[11px] font-semibold ${p.region === "indore" ? "bg-[#e8501e] text-white shadow-[0_6px_16px_-6px_rgba(232,80,30,.7)]" : "hero-glass"}`}>{p.region === "indore" ? "Madhya Pradesh" : "Tamil Nadu"}</span>
                     {!p.photo.endsWith("-34.jpg") && <span className="hero-glass absolute bottom-3 left-3 rounded-full px-2.5 py-1 text-[10.5px] font-semibold">3D model · photoreal on request</span>}
                   </div>

@@ -30,6 +30,8 @@ export interface Place {
   pattaNo: string;
   route: string;
   photo: string;
+  /** Second photo shown on hover (defaults to the roof-off view). */
+  hover?: string;
 }
 
 export const PLACES: Place[] = [
@@ -75,7 +77,8 @@ export const PLACES: Place[] = [
     surveyNo: "Khasra 000/2 (sample)",
     pattaNo: "Plot 04, Scheme 54 (sample)",
     route: "IMC ABPAS · regular scrutiny · 30 days",
-    photo: "/media/project/indore-34-plate.jpg",
+    photo: "/media/project/indore-joint-34.jpg",
+    hover: "/media/project/indore-joint-front.jpg",
   },
   {
     id: "velachery",

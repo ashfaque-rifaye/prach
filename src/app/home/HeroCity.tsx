@@ -93,7 +93,7 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/media/project/indore-34.jpg" alt="" className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${sample ? "opacity-0" : "opacity-100"}`} />
         {s && d && sample && (
-          <div className="absolute inset-0">
+          <div className="absolute inset-x-0 bottom-0 top-[30%] md:top-0">
             <TwinCanvas
               ref={twin}
               interactive={false}
@@ -120,10 +120,11 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
         )}
         {/* warm light + a soft left scrim so the title reads without a box */}
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_90%_at_88%_8%,rgba(255,186,105,.28),transparent_55%)] mix-blend-soft-light" />
-        <div className="pointer-events-none absolute inset-y-0 left-0 w-[56%] bg-gradient-to-r from-[rgba(244,235,220,.94)] via-[rgba(244,235,220,.55)] to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[46%] bg-gradient-to-b from-[rgba(244,235,220,.97)] via-[rgba(244,235,220,.85)] to-transparent md:hidden" />
+        <div className="pointer-events-none absolute inset-y-0 left-0 hidden w-[56%] md:block bg-gradient-to-r from-[rgba(244,235,220,.94)] via-[rgba(244,235,220,.55)] to-transparent" />
 
         {/* viewfinder brackets */}
-        <div className="pointer-events-none absolute inset-6 sm:inset-10">
+        <div className="pointer-events-none absolute inset-6 hidden sm:inset-10 md:block">
           {["left-0 top-0 border-l-2 border-t-2", "right-0 top-0 border-r-2 border-t-2", "bottom-0 left-0 border-b-2 border-l-2", "bottom-0 right-0 border-b-2 border-r-2"].map((c) => (
             <span key={c} className={`absolute h-8 w-8 border-[#1f160e]/40 ${c}`} />
           ))}
@@ -137,7 +138,7 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
         </div>
 
         {/* kinetic chapter title, straight on the scene */}
-        <div data-occlude className="absolute left-6 top-[22%] w-[min(560px,calc(100%-48px))] sm:left-16">
+        <div data-occlude className="absolute left-5 top-[88px] w-[calc(100%-40px)] sm:left-16 md:top-[22%] md:w-[min(560px,calc(100%-48px))]">
           <AnimatePresence mode="wait">
             <motion.div key={P.key} initial="in" animate="on" exit="out">
               <motion.div variants={{ in: { opacity: 0, y: 10 }, on: { opacity: 1, y: 0 }, out: { opacity: 0, y: -8 } }} className="flex flex-wrap items-center gap-2.5">
@@ -147,9 +148,9 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
                   </span>
                   {P.verb}
                 </span>
-                <span className="font-mono text-[11.5px] uppercase tracking-[0.18em] text-[#3d2e21]/75">{P.line}</span>
+                <span className="hidden font-mono text-[11.5px] uppercase tracking-[0.18em] text-[#3d2e21]/75 sm:inline">{P.line}</span>
               </motion.div>
-              <h2 className="mt-4 font-serif text-[48px] leading-[0.95] tracking-[-0.02em] text-[#140d07] sm:text-[78px]">
+              <h2 className="mt-3 font-serif text-[40px] leading-[0.95] md:mt-4 tracking-[-0.02em] text-[#140d07] sm:text-[78px]">
                 {P.title.split(" ").map((w, i, all) => {
                   const lit = P.hi.split(" ").includes(w.replace(/[,.]/g, "")) && all.join(" ").includes(P.hi);
                   return (
@@ -165,8 +166,8 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
                   );
                 })}
               </h2>
-              <motion.span variants={{ in: { scaleX: 0 }, on: { scaleX: 1, transition: { delay: 0.3, duration: 0.6 } }, out: { scaleX: 0 } }} className="mt-4 block h-[3px] w-24 origin-left rounded-full" style={{ background: `linear-gradient(90deg, ${P.c[0]}, ${P.c[1]})` }} />
-              <motion.p variants={{ in: { opacity: 0 }, on: { opacity: 1, transition: { delay: 0.35 } }, out: { opacity: 0 } }} className="mt-4 max-w-[42ch] text-[17px] font-medium leading-relaxed text-[#2a1d12]">
+              <motion.span variants={{ in: { scaleX: 0 }, on: { scaleX: 1, transition: { delay: 0.3, duration: 0.6 } }, out: { scaleX: 0 } }} className="mt-3 block h-[3px] w-24 md:mt-4 origin-left rounded-full" style={{ background: `linear-gradient(90deg, ${P.c[0]}, ${P.c[1]})` }} />
+              <motion.p variants={{ in: { opacity: 0 }, on: { opacity: 1, transition: { delay: 0.35 } }, out: { opacity: 0 } }} className="mt-3 max-w-[42ch] text-[15px] font-medium leading-snug md:mt-4 md:text-[17px] md:leading-relaxed text-[#2a1d12]">
                 {P.body}
               </motion.p>
             </motion.div>
@@ -202,15 +203,15 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
         </div>
 
         {/* scrubber timeline */}
-        <div data-occlude className="absolute inset-x-6 bottom-8 sm:inset-x-16">
+        <div data-occlude className="absolute inset-x-5 bottom-[max(20px,env(safe-area-inset-bottom))] sm:inset-x-16 md:bottom-8">
           <div className="relative h-px bg-[#1f160e]/20">
             <div className="absolute left-0 rounded-full" style={{ width: `${Math.min(100, p01 * 100)}%`, height: 3, top: -1, background: `linear-gradient(90deg, ${PHASES[0].c[0]}, ${PHASES[1].c[0]}, ${PHASES[2].c[0]}, ${PHASES[3].c[0]})` }} />
           </div>
           <div className="mt-2 grid grid-cols-4">
             {PHASES.map((x, i) => (
-              <p key={x.key} className="flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] transition-colors" style={{ color: i === phase ? x.c[0] : "rgba(31,22,14,.45)", fontWeight: i === phase ? 700 : 400 }}>
+              <p key={x.key} className="flex items-center gap-1.5 whitespace-nowrap font-mono text-[10px] md:text-[10.5px] uppercase tracking-[0.14em] transition-colors" style={{ color: i === phase ? x.c[0] : "rgba(31,22,14,.45)", fontWeight: i === phase ? 700 : 400 }}>
                 <span className="h-1.5 w-1.5 rounded-full" style={{ background: i <= phase ? x.c[0] : "rgba(31,22,14,.25)" }} />
-                {String(i + 1).padStart(2, "0")} {x.verb}
+                {String(i + 1).padStart(2, "0")} <span className={i === phase ? "" : "max-md:hidden"}>{x.verb}</span>
               </p>
             ))}
           </div>

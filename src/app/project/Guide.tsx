@@ -370,7 +370,7 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
 
   return (
     <>
-      <div data-coach="orb" className="fixed bottom-4 left-4 z-50 flex flex-row-reverse items-end gap-2.5 lg:bottom-5">
+      <div data-coach="orb" className="fixed bottom-[88px] left-3 z-50 flex flex-row-reverse items-end gap-2.5 lg:bottom-5 lg:left-4">
         <AnimatePresence>
           {hint && !open && (
             <motion.button
@@ -426,7 +426,7 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16 }}
             transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-            className="hero-amber fixed bottom-[84px] left-4 z-50 flex max-h-[70vh] w-[min(380px,calc(100vw-32px))] flex-col overflow-hidden rounded-[24px]"
+            className="hero-amber fixed bottom-[168px] left-3 z-50 flex max-h-[min(70vh,calc(100svh-190px))] lg:bottom-[84px] lg:left-4 lg:max-h-[70vh] w-[min(380px,calc(100vw-32px))] flex-col overflow-hidden rounded-[24px]"
           >
             <div className="flex items-center gap-2.5 border-b border-white/50 px-3.5 py-2.5">
               <div className="min-w-0 flex-1">
