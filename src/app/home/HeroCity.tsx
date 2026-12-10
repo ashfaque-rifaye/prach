@@ -174,7 +174,7 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
         </div>
 
         {/* HUD readouts: hairlines, mono type, no card */}
-        <div data-occlude className="absolute bottom-20 right-6 w-[min(340px,calc(100%-48px))] sm:right-14">
+        <div data-occlude className="absolute bottom-20 right-6 hidden w-[min(340px,calc(100%-48px))] sm:right-14 md:block">
           <div className="rounded-2xl border border-white/70 bg-[rgba(252,246,236,.84)] py-3 pl-4 pr-4 shadow-[0_18px_40px_-18px_rgba(60,35,15,.45)] backdrop-blur-md" style={{ borderLeft: `3px solid ${P.c[0]}` }}>
             <p className="font-mono text-[10px] uppercase tracking-[0.22em]" style={{ color: P.c[0] }}>model readout</p>
             {reads.map(([k, v], i) => (
@@ -218,7 +218,7 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
           </div>
         </div>
 
-        <p className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] text-[#6e5c4a]">Street drawn from the plot pattern on the satellite photo · neighbour heights typical · sample plot</p>
+        <p className="pointer-events-none absolute bottom-2 left-1/2 hidden -translate-x-1/2 whitespace-nowrap text-[10px] text-[#6e5c4a] md:block">Street drawn from the plot pattern on the satellite photo · neighbour heights typical · sample plot</p>
       </div>
     </section>
   );
