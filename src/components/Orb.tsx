@@ -57,6 +57,11 @@ export function Orb({ state, size = 120, className = "" }: { state: OrbState; si
       ctx.closePath();
     };
     const frame = (now: number) => {
+      // Resting, the orb only breathes: ~20 fps is plenty, and its blur filter is costly per frame.
+      if (stateRef.current === "idle" && now - last < 48) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const st = stateRef.current;

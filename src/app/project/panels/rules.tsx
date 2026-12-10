@@ -105,8 +105,12 @@ export function ruleItems(s: ProjectState, d: Derived): RuleItem[] {
   for (const c of site)
     items.push({ key: `site-${c.id}`, n: 0, status: c.status as "fail" | "review", title: c.title, proposed: c.proposed, required: c.required, instead: insteadFor(c, s, d), source: c.rule.code, url: c.rule.source, floor: sitePin(c).floor === -1 ? "all" : sitePin(c).floor, pin: sitePin(c), site: c });
   const rooms = d.rooms.filter((r) => r.status !== "pass").sort((a, b) => order(a) - order(b));
+  // The same issue on two floors reads as a duplicate unless the floor is named.
+  const seen = new Map<string, number>();
+  for (const r of rooms) seen.set(r.title, (seen.get(r.title) ?? 0) + 1);
+  const floorName = (lv: number) => d.plan.floors.find((f) => f.level === lv)?.label ?? (lv === 0 ? "Ground" : `Floor ${lv}`);
   for (const r of rooms)
-    items.push({ key: r.id, n: 0, status: r.status as "fail" | "review", title: r.title, proposed: r.proposed, required: r.required, instead: r.fix ?? "", source: r.rule.code, url: r.rule.source, floor: r.floor < 0 ? "all" : r.floor, pin: { x: r.at.x, y: r.at.y, floor: r.floor < 0 ? (d.plan.floors.find((f) => f.use === "home")?.level ?? 0) : r.floor }, room: r });
+    items.push({ key: r.id, n: 0, status: r.status as "fail" | "review", title: (seen.get(r.title) ?? 0) > 1 && r.floor >= 0 ? `${r.title} · ${floorName(r.floor)}` : r.title, proposed: r.proposed, required: r.required, instead: r.fix ?? "", source: r.rule.code, url: r.rule.source, floor: r.floor < 0 ? "all" : r.floor, pin: { x: r.at.x, y: r.at.y, floor: r.floor < 0 ? (d.plan.floors.find((f) => f.use === "home")?.level ?? 0) : r.floor }, room: r });
   items.sort((a, b) => order(a) - order(b));
   items.forEach((it, i) => (it.n = i + 1));
   return items;
@@ -127,7 +131,8 @@ function opportunities(s: ProjectState, d: Derived): string[] {
   if (f.heightM + p.floorHeightM <= f.envelope.maxHeightM && f.floorsCounted < f.envelope.maxFloors) out.push(`You can add one more floor: height would be ${(f.heightM + p.floorHeightM).toFixed(2)} m against a ${f.envelope.maxHeightM} m limit${f.route === "self-certified" ? " (but it moves you off the instant route)" : ""}.`);
   if (p.rooftop !== "room") out.push("You can have a stair-head room, water tank and solar panels on the terrace; they do not count as a floor.");
   if (!p.stilt && s.region !== "indore") out.push("You can park on an open stilt floor without it counting as a floor.");
-  const passes = f.checks.filter((c) => c.status === "pass").map((c) => c.title.toLowerCase());
+  // Lower-case the titles for a sentence, but keep abbreviations (FAR, FSI, NOC) as written.
+  const passes = f.checks.filter((c) => c.status === "pass").map((c) => c.title.replace(/\b([A-Z][a-z]+)\b/g, (w) => w.toLowerCase()));
   if (passes.length) out.push(`Already fine: ${passes.join(", ")}.`);
   return out;
 }
@@ -173,7 +178,17 @@ export function RulesPanel({ state, d, update, say, setView, twin }: { state: Pr
       }
     }
     update(() => next);
-    say(changes.length ? `Fixed: ${changes.slice(0, 4).join(" · ")}${changes.length > 4 ? ` +${changes.length - 4} more` : ""}` : "Nothing Prach can change automatically. See the notes.");
+    // Say what was resolved (every rejected item that is gone), not only the edits made.
+    const after = new Set(ruleItems(next, derive(next)).filter((i) => i.status === "fail").map((i) => i.title));
+    const solved = fails.filter((i) => !after.has(i.title)).map((i) => i.title.replace(/ · .*$/, ""));
+    const counted = [...new Set(solved)].map((t) => (solved.filter((x) => x === t).length > 1 ? `${t} ×${solved.filter((x) => x === t).length}` : t));
+    say(
+      solved.length
+        ? `Fixed ${solved.length} of ${fails.length}: ${counted.join(" · ")}${changes.length ? ` — ${changes.slice(0, 2).join("; ")}` : ""}`
+        : changes.length
+          ? `Changed: ${changes.slice(0, 3).join(" · ")}`
+          : "Nothing Prach can change automatically. See the notes.",
+    );
   };
 
   // the guide agent can ask for every fix

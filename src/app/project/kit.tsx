@@ -1,7 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { Check, CircleAlert, TriangleAlert } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Check, ChevronDown, CircleAlert, TriangleAlert } from "lucide-react";
 
 /** Small light-theme UI atoms for the project flow. */
 
@@ -16,6 +16,27 @@ export function Section({ title, kicker, children, right }: { title: ReactNode; 
         {right}
       </div>
       {children}
+    </section>
+  );
+}
+
+/**
+ * Detail on demand: a one-line summary that opens to the full section. Keeps each step to its
+ * answer and next action, with the depth one tap away for anyone who asks.
+ */
+export function More({ title, summary, children, open: start = false, icon }: { title: ReactNode; summary?: ReactNode; children?: ReactNode; open?: boolean; icon?: ReactNode }) {
+  const [open, setOpen] = useState(start);
+  return (
+    <section className="p-card overflow-hidden">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-white/60">
+        {icon && <span className="shrink-0 text-[var(--p-accent)]">{icon}</span>}
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13.5px] font-semibold tracking-tight text-[var(--p-ink)]">{title}</span>
+          {summary && <span className="block truncate text-[11.5px] text-[var(--p-muted)]">{summary}</span>}
+        </span>
+        <ChevronDown size={16} className={`shrink-0 text-[var(--p-muted)] transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && <div className="space-y-3 border-t border-[var(--p-line)] px-4 py-4">{children}</div>}
     </section>
   );
 }

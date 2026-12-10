@@ -11,7 +11,7 @@ import { editFloor, programToProposal, refreshPlans, type Derived, type ProjectS
 import { setbacksForPlan } from "@/lib/project/rules";
 import { download } from "@/lib/evidence";
 import { FloorSvg, SiteSvg } from "../PlanSheet";
-import { Pill, Section, Seg, Slider, sqft } from "../kit";
+import { More, Pill, Section, Seg, Slider, sqft } from "../kit";
 import { TraceEditor } from "../TraceEditor";
 
 type Update = (fn: (s: ProjectState) => ProjectState) => void;
@@ -257,24 +257,40 @@ export function PlanPanel({ state, d, update, say, placement }: { state: Project
   const custom = d.plan.source !== "suggested";
   return (
     <>
-      <Section kicker="Brief" title="What the client wants" right={<Sparkles size={16} className="text-[var(--p-accent)]" />}>
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] text-[var(--p-muted)]">Home size</span>
-            <Seg small value={prog.bhk} options={[[1, "1 BHK"], [2, "2 BHK"], [3, "3 BHK"]]} onChange={(v) => setProg({ bhk: v })} />
+      <Section kicker="Suggested by Prach" title="Pick a layout" right={<Icon3D name="plan" size={30} />}>
+        {d.plan.notes.length > 0 && (
+          <div className="space-y-1.5">
+            {d.plan.notes.map((n) => (
+              <p key={n} className="rounded-xl bg-[rgba(201,138,23,.12)] px-3 py-2 text-[12px] leading-snug text-[#8a5d0c]">
+                {n}
+              </p>
+            ))}
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] text-[var(--p-muted)]">Homes per floor</span>
-            <Seg small value={prog.unitsPerFloor} options={[[1, "One"], [2, "Two (flats)"]]} onChange={(v) => setProg({ unitsPerFloor: v })} />
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] text-[var(--p-muted)]">Ground floor</span>
-            <Seg small value={prog.stilt ? "stilt" : "home"} options={[["home", "Home"], ["stilt", "Stilt parking"]]} onChange={(v) => setProg({ stilt: v === "stilt" })} />
-          </div>
-          <Slider label="Floors with homes" value={prog.storeys} min={1} max={4} step={1} unit="" onChange={(v) => setProg({ storeys: v })} mark={d.feas.envelope.maxFloors} markLabel={`Rules allow ${d.feas.envelope.maxFloors} counted floors here`} />
-          <label className="flex items-center gap-2 text-[12.5px] text-[var(--p-muted)]">
-            <input type="checkbox" checked={prog.stairHead} onChange={(e) => setProg({ stairHead: e.target.checked })} /> Terrace with stair head room, tank and solar
-          </label>
+        )}
+        <div className="space-y-2.5">
+          {state.plans.map((p) => {
+            const f = p.floors.find((x) => x.use === "home") ?? p.floors[0];
+            const on = p.id === state.planId;
+            const issues = on ? d.rooms.filter((r) => r.status === "fail").length + d.feas.checks.filter((c) => c.status === "fail").length : null;
+            return (
+              <button key={p.id} onClick={() => update((s) => (p.source === "suggested" ? { ...s, planId: p.id } : { ...s, planId: p.id }))} className={`p-card flex w-full gap-3 p-3 text-left transition hover:-translate-y-0.5 ${on ? "ring-2 ring-[var(--p-accent)]" : ""}`}>
+                <div className="h-24 w-20 shrink-0 rounded-lg bg-[#f6f1e8] p-1">
+                  <FloorSvg plan={p} floor={f} compact className="h-full w-full" />
+                </div>
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-1.5 text-[14px] font-semibold">
+                    {p.name}
+                    {p.source !== "suggested" && <Pill tone="accent">{p.source === "cad" ? "CAD" : "Traced"}</Pill>}
+                  </p>
+                  <p className="mt-0.5 text-[12px] leading-snug text-[var(--p-muted)]">{p.summary}</p>
+                  <p className="mt-1.5 font-mono text-[11px] text-[var(--p-ink)]">
+                    {p.floors.length} levels · {sqft(builtUp(p))} built · {f.rooms.filter((r) => r.kind === "bedroom").length} bed/floor
+                  </p>
+                  {issues !== null && <p className={`mt-1 text-[11.5px] font-medium ${issues ? "text-[var(--p-fail)]" : "text-[var(--p-pass)]"}`}>{issues ? `${issues} rule${issues > 1 ? "s" : ""} to fix · one tap in step 6` : "Passes every automated rule"}</p>}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </Section>
 
@@ -293,45 +309,29 @@ export function PlanPanel({ state, d, update, say, placement }: { state: Project
         <button className="h-9 rounded-xl bg-[var(--p-ink)] px-3 text-[12px] font-semibold text-white">Redraw</button>
       </form>
 
-      <Section kicker="Suggested by Prach" title="Layouts that fit the plot" right={<Icon3D name="plan" size={30} />}>
-        {d.plan.notes.length > 0 && (
-          <div className="space-y-1.5">
-            {d.plan.notes.map((n) => (
-              <p key={n} className="rounded-xl bg-[rgba(201,138,23,.12)] px-3 py-2 text-[12px] leading-snug text-[#8a5d0c]">
-                {n}
-              </p>
-            ))}
+      <More icon={<Sparkles size={16} />} title="Change the brief" summary={`${prog.bhk} BHK · ${prog.unitsPerFloor === 2 ? "two flats" : "one home"} per floor · ${prog.storeys} floor${prog.storeys > 1 ? "s" : ""}${prog.stilt ? " · stilt parking" : ""}${prog.stairHead ? " · terrace" : ""}`}>
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12.5px] text-[var(--p-muted)]">Home size</span>
+            <Seg small value={prog.bhk} options={[[1, "1 BHK"], [2, "2 BHK"], [3, "3 BHK"]]} onChange={(v) => setProg({ bhk: v })} />
           </div>
-        )}
-        <div className="space-y-2.5">
-          {state.plans.map((p) => {
-            const f = p.floors.find((x) => x.use === "home") ?? p.floors[0];
-            const on = p.id === state.planId;
-            const issues = on ? d.rooms.filter((r) => r.status === "fail").length : null;
-            return (
-              <button key={p.id} onClick={() => update((s) => (p.source === "suggested" ? { ...s, planId: p.id } : { ...s, planId: p.id }))} className={`p-card flex w-full gap-3 p-3 text-left transition hover:-translate-y-0.5 ${on ? "ring-2 ring-[var(--p-accent)]" : ""}`}>
-                <div className="h-24 w-20 shrink-0 rounded-lg bg-[#f6f1e8] p-1">
-                  <FloorSvg plan={p} floor={f} compact className="h-full w-full" />
-                </div>
-                <div className="min-w-0">
-                  <p className="flex flex-wrap items-center gap-1.5 text-[14px] font-semibold">
-                    {p.name}
-                    {p.source !== "suggested" && <Pill tone="accent">{p.source === "cad" ? "CAD" : "Traced"}</Pill>}
-                  </p>
-                  <p className="mt-0.5 text-[12px] leading-snug text-[var(--p-muted)]">{p.summary}</p>
-                  <p className="mt-1.5 font-mono text-[11px] text-[var(--p-ink)]">
-                    {p.floors.length} levels · {sqft(builtUp(p))} built · {f.rooms.filter((r) => r.kind === "bedroom").length} bed/floor
-                  </p>
-                  {issues !== null && <p className={`mt-1 text-[11.5px] font-medium ${issues ? "text-[var(--p-fail)]" : "text-[var(--p-pass)]"}`}>{issues ? `${issues} room rule${issues > 1 ? "s" : ""} to fix` : "Every room meets the size rules"}</p>}
-                </div>
-              </button>
-            );
-          })}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12.5px] text-[var(--p-muted)]">Homes per floor</span>
+            <Seg small value={prog.unitsPerFloor} options={[[1, "One"], [2, "Two (flats)"]]} onChange={(v) => setProg({ unitsPerFloor: v })} />
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12.5px] text-[var(--p-muted)]">Ground floor</span>
+            <Seg small value={prog.stilt ? "stilt" : "home"} options={[["home", "Home"], ["stilt", "Stilt parking"]]} onChange={(v) => setProg({ stilt: v === "stilt" })} />
+          </div>
+          <Slider label="Floors with homes" value={prog.storeys} min={1} max={4} step={1} unit="" onChange={(v) => setProg({ storeys: v })} mark={d.feas.envelope.maxFloors} markLabel={`Rules allow ${d.feas.envelope.maxFloors} counted floors here`} />
+          <label className="flex items-center gap-2 text-[12.5px] text-[var(--p-muted)]">
+            <input type="checkbox" checked={prog.stairHead} onChange={(e) => setProg({ stairHead: e.target.checked })} /> Terrace with stair head room, tank and solar
+          </label>
         </div>
-      </Section>
+      </More>
 
       <div data-coach="upload" className="space-y-3">
-      <Section kicker="Already have a plan?" title="Upload the architect's drawing">
+      <More icon={<Layers size={16} />} title="Use the architect's drawing" summary="Image, PDF or CAD (.dxf) · AI reads the rooms">
         <div className="grid grid-cols-2 gap-2">
           <button className="p-card flex flex-col items-start gap-1.5 p-3.5 text-left hover:-translate-y-0.5" onClick={() => setTrace(true)}>
             <Icon3D name="upload" size={40} className="-my-1 -ml-1" />
@@ -370,7 +370,7 @@ export function PlanPanel({ state, d, update, say, placement }: { state: Project
             <Layers size={14} /> Sample DXF to try
           </a>
         </div>
-      </Section>
+      </More>
       </div>
 
       {custom && (

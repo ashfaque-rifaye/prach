@@ -42,12 +42,19 @@ export interface TwinProps {
   interactive?: boolean;
   /** Shift the picture right by this fraction of the width (0 = centred). */
   shift?: number;
+  /** false: hidden behind another step. The scene stays built but stops drawing and ignores prop changes. */
+  active?: boolean;
   onHover?: (h: HoverInfo | null) => void;
   onPick?: (h: { room: Room; floor: Floor } | null) => void;
   onProgressText?: (s: string) => void;
 }
 
-export const TwinCanvas = forwardRef<TwinHandle, TwinProps>(function TwinCanvas(props, ref) {
+export const TwinCanvas = forwardRef<TwinHandle, TwinProps>(function TwinCanvas(live, ref) {
+  const active = live.active !== false;
+  // While hidden, keep the last props so edits on other steps do not rebuild the 3D in the background.
+  const frozen = useRef(live);
+  if (active) frozen.current = live;
+  const props = frozen.current;
   const canvas = useRef<HTMLCanvasElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const scene = useRef<TwinScene | null>(null);
@@ -80,6 +87,10 @@ export const TwinCanvas = forwardRef<TwinHandle, TwinProps>(function TwinCanvas(
       scene.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    scene.current?.setPaused(!active);
+  }, [active]);
 
   const { measure, osm, proposal, pin, plan, origin, focus, labels, envelope, setbacks, existing, pins, hour, progress, initialView, street } = props;
 

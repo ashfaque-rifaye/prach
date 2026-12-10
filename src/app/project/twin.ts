@@ -186,7 +186,11 @@ export class TwinScene {
     r.toneMappingExposure = 0.94;
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    // PCFSoft is gone in this three.js (it fell back with a warning). Shadows are redrawn only
+    // when the scene or the sun changes, not on every camera move.
+    r.shadowMap.type = THREE.PCFShadowMap;
+    r.shadowMap.autoUpdate = false;
+    r.shadowMap.needsUpdate = true;
     this.renderer = r;
     this.labels = new CSS2DRenderer({ element: labelLayer });
 
@@ -199,7 +203,7 @@ export class TwinScene {
     this.scene.add(new THREE.HemisphereLight(0xf7efe2, 0xa8977d, 0.62));
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.3);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(4096, 4096);
+    sun.shadow.mapSize.set(2048, 2048);
     const sc = sun.shadow.camera;
     sc.left = sc.bottom = -70;
     sc.right = sc.top = 70;
@@ -220,6 +224,7 @@ export class TwinScene {
     this.controls.maxDistance = 320;
     this.controls.addEventListener("start", () => {
       this.glide = null;
+      this.invalidate();
       if (this.camera.fov !== 38) {
         this.camera.fov = 38;
         this.camera.updateProjectionMatrix();
@@ -265,11 +270,42 @@ export class TwinScene {
     canvas.addEventListener("pointermove", this.onMove);
     canvas.addEventListener("pointerleave", this.onLeave);
     canvas.addEventListener("click", this.onClick);
+    this.controls.addEventListener("change", () => this.invalidate());
+    // Any public change to the scene (set*, show*, clear*, view, flyIn, dive, stills) asks for a
+    // fresh frame and fresh shadows. Without this the loop drew at full quality 60 times a second
+    // even when nothing moved, which starved the page and made the panels feel laggy.
+    for (const k of Object.getOwnPropertyNames(TwinScene.prototype)) {
+      if (!/^(set|show|clear|view$|flyIn$|dive$|stills$)/.test(k) || /^(setHovered|setPaused|setShift)$/.test(k)) continue;
+      const self = this as unknown as Record<string, (...a: unknown[]) => unknown>;
+      const f = self[k];
+      if (typeof f !== "function") continue;
+      self[k] = (...a: unknown[]) => {
+        const out = f.apply(this, a);
+        this.invalidate(true);
+        return out;
+      };
+    }
     const loop = () => {
       this.raf = requestAnimationFrame(loop);
       this.tick();
     };
     loop();
+  }
+
+  /** Frames still to draw. Rendering is on demand: camera moves, glides, hovers and scene changes. */
+  private dirty = 3;
+  private paused = false;
+  invalidate(scene = false) {
+    this.dirty = Math.max(this.dirty, 2);
+    if (scene) this.renderer.shadowMap.needsUpdate = true;
+  }
+  /** Stop drawing while the canvas is hidden behind another step (keeps the WebGL scene alive). */
+  setPaused(p: boolean) {
+    this.paused = p;
+    if (!p) {
+      this.resize();
+      this.invalidate(true);
+    }
   }
 
   // ── frame helpers ──
@@ -290,6 +326,7 @@ export class TwinScene {
   }
 
   private resize() {
+    this.invalidate();
     const el = this.canvas.parentElement ?? this.canvas;
     const w = el.clientWidth || 800,
       h = el.clientHeight || 600;
@@ -336,6 +373,7 @@ export class TwinScene {
 
   private setHovered(m: THREE.Mesh | null) {
     if (this.hovered === m) return;
+    this.invalidate();
     if (this.hovered) {
       const mm = this.hovered.material as THREE.MeshBasicMaterial;
       mm.opacity = 0;
@@ -349,15 +387,29 @@ export class TwinScene {
   }
 
   private tick() {
+    if (this.paused) return;
+    const moving = !!this.glide || this.dirty > 0;
+    // Rule pins pulse; that alone needs only a light refresh (about 20 fps), not 60.
+    const pulsing = this.pinG.children.length > 0 && this.frameN % 3 === 0;
+    this.frameN++;
+    if (!moving && !pulsing) {
+      if (this.frameN % 30 === 0) this.declutter();
+      return;
+    }
+    if (this.dirty > 0) this.dirty--;
     if (this.glide) {
       const g = this.glide;
       const t = Math.min(1, (performance.now() - g.t0) / 1000 / g.dur);
       const k = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
       this.camera.position.lerpVectors(g.from, g.to, k);
       this.controls.target.lerpVectors(g.lf, g.lt, k);
-      if (t >= 1) this.glide = null;
+      if (t >= 1) {
+        this.glide = null;
+        this.dirty = Math.max(this.dirty, 2);
+      }
     }
-    this.controls.update();
+    // Damping keeps the camera easing after a drag; keep drawing while it does.
+    if (this.controls.update()) this.dirty = Math.max(this.dirty, 1);
     // pulse pins
     const t = performance.now() / 1000;
     this.pinG.children.forEach((c, i) => {
@@ -368,7 +420,6 @@ export class TwinScene {
     else this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
     // Re-check label overlaps when the camera moves (and every ~half second anyway).
-    this.frameN++;
     const moved = !this.lastCam.equals(this.camera.matrixWorld);
     if (moved) this.lastCam.copy(this.camera.matrixWorld);
     if ((moved && this.frameN % 4 === 0) || this.frameN % 30 === 0) this.declutter();

@@ -22,7 +22,7 @@ import { PinPanel, FramePanel, SitePanel } from "./panels/early";
 import { PlanBoard, PlanPanel } from "./panels/plan";
 import { TwinPanel, TwinToolbar, RoomHover } from "./panels/twin";
 import { RulesPanel, rulePins } from "./panels/rules";
-import { ApprovalBoard, ApprovalPanel } from "./panels/approval";
+import { ApprovalBoard, ApprovalPanel, AsBuiltLink } from "./panels/approval";
 import { Guide, type AgentAction } from "./Guide";
 
 export type StepId = "pin" | "frame" | "site" | "plan" | "twin" | "rules" | "submit";
@@ -50,6 +50,8 @@ function loadSaved(): { state: ProjectState | null; step: StepId } {
     if (!raw) return { state: null, step: "pin" };
     const j = JSON.parse(raw) as { state: ProjectState; step: StepId };
     if (j.state?.v !== 2) return { state: null, step: "pin" };
+    // The Indore sample's owner was renamed to match the pitch story (the Sharma family).
+    if (j.state.owner === "Sample owner (Indore)") j.state.owner = "R. Sharma (sample)";
     // Suggested plans are regenerated so layout improvements reach saved work.
     return { state: refreshPlans(j.state), step: j.step };
   } catch {
@@ -100,7 +102,8 @@ export default function Project() {
 
   const say = useCallback((t: string) => {
     setToast(t);
-    window.setTimeout(() => setToast((x) => (x === t ? null : x)), 4200);
+    // Longer messages stay up longer, so they can be read out on stage.
+    window.setTimeout(() => setToast((x) => (x === t ? null : x)), Math.min(9000, 3200 + t.length * 40));
   }, []);
 
   // site data for a saved project (OSM is not persisted)
@@ -188,7 +191,8 @@ export default function Project() {
     if (!state && id !== "pin") return;
     setStep(id);
     setHover(null);
-    if (canvasKind === "twin") window.setTimeout(() => (id === "twin" ? twin.current?.flyIn() : id === "rules" ? twin.current?.view("aerial") : id === "site" ? twin.current?.view("context") : null), 60);
+    // The 3D scene stays alive between steps, so frame the camera for the step we arrive at.
+    if (id !== step) window.setTimeout(() => (id === "twin" ? twin.current?.flyIn() : id === "rules" ? twin.current?.view("aerial") : id === "site" ? twin.current?.view("context") : null), 60);
     if (id === "twin" || id === "rules") {
       const homes = d?.plan.floors.filter((f) => f.use === "home") ?? [];
       setView((v) => ({ ...v, focus: id === "twin" ? (homes[0]?.level ?? 0) : "all", progress: null }));
@@ -393,9 +397,12 @@ export default function Project() {
               label={`Google photorealistic 3D · proposed ${d.feas.heightM} m on the real street`}
             />
           )}
-          {canvasKind === "twin" && state && d && !(step === "site" && view.layer === "real") && (
-            <>
+          {state && d && step !== "pin" && step !== "frame" && (
+            // Mounted once and kept alive across Site, Plan, 3D, Rules and Submit, so moving between
+            // steps never rebuilds the WebGL scene. Hidden steps pause it.
+            <div className={`absolute inset-0 ${canvasKind === "twin" && !(step === "site" && view.layer === "real") ? "" : "invisible"}`} aria-hidden={canvasKind !== "twin"}>
               <TwinCanvas
+                active={canvasKind === "twin" && !(step === "site" && view.layer === "real")}
                 ref={twin}
                 measure={d.measure}
                 osm={osm}
@@ -421,6 +428,10 @@ export default function Project() {
                 }}
                 onProgressText={setProgressText}
               />
+            </div>
+          )}
+          {canvasKind === "twin" && state && d && !(step === "site" && view.layer === "real") && (
+            <>
               {step !== "site" && <TwinToolbar state={state} d={d} view={view} setView={setView} twin={twin} progressText={progressText} />}
               {hover && step !== "site" && <RoomHover hover={hover} d={d} />}
               {!osm && (
@@ -469,13 +480,20 @@ export default function Project() {
                 <ArrowLeft size={16} />
               </button>
               {idx < STEPS.length - 1 ? (
-                <button onClick={next} className="p-btn p-btn-primary flex-1 justify-center" disabled={step === "frame" && !state.confirmed}>
-                  {step === "frame" && !state.confirmed ? "Confirm the plot first" : `Next: ${STEPS[idx + 1].title}`} <ArrowRight size={16} />
+                <button
+                  onClick={() => {
+                    // One tap: confirming the plot and moving on are the same intent.
+                    if (step === "frame" && !state.confirmed) update((s) => ({ ...s, confirmed: true }));
+                    next();
+                  }}
+                  className="p-btn p-btn-primary flex-1 justify-center"
+                >
+                  {step === "frame" && !state.confirmed ? "Confirm plot and continue" : `Next: ${STEPS[idx + 1].title}`} <ArrowRight size={16} />
                 </button>
               ) : (
-                <Link href="/inspect" className="p-btn flex-1 justify-center">
+                <AsBuiltLink state={state} d={d!} className="p-btn flex-1 justify-center">
                   After construction: as-built check <ArrowRight size={16} />
-                </Link>
+                </AsBuiltLink>
               )}
             </div>
           )}

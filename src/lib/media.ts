@@ -47,6 +47,7 @@ export function useMedia(...urls: string[]) {
   const key = urls.join("|");
   useEffect(() => {
     let live = true;
+    if (!key) return;
     Promise.all(key.split("|").map(exists)).then((r) => live && setOk(r.every(Boolean)));
     return () => {
       live = false;

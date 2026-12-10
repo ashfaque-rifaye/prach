@@ -4,7 +4,7 @@ import { SiteLife } from "../SiteLife";
 import { AiMark } from "@/components/AiMark";
 import { FrameCheck } from "../FrameCheck";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Compass, Crosshair, LoaderCircle, MapPin, Plane, RotateCw, Ruler, Search, Trees, Waves, X } from "lucide-react";
+import { Camera, Check, Compass, Crosshair, LoaderCircle, MapPin, Plane, RotateCw, Ruler, Search, Trees, Waves, X } from "lucide-react";
 import { newId } from "@/lib/store";
 import { COAST_CHENNAI, distanceToPolylineKm, nearestAerodrome, type LatLng } from "@/lib/site/geo";
 import { readSite, type OsmData } from "@/lib/site/osm";
@@ -12,7 +12,7 @@ import { frameFromRect, measureFrame } from "@/lib/project/frame";
 import { PLACES, type Place } from "@/lib/project/places";
 import { refreshPlans, type Derived, type ProjectState } from "@/lib/project/project";
 import { indoreLimits } from "@/lib/project/rules";
-import { Pill, Section, Seg, Slider, Stat, sqft } from "../kit";
+import { More, Pill, Section, Seg, Slider, Stat, sqft } from "../kit";
 import type { ViewState } from "../Project";
 
 type Update = (fn: (s: ProjectState) => ProjectState) => void;
@@ -189,6 +189,12 @@ export function FramePanel({ state, d, update }: { state: ProjectState; d: Deriv
           ))}
         </div>
       </div>
+      <button data-coach="confirm" onClick={() => update((s) => ({ ...s, confirmed: !s.confirmed }))} className={`p-card flex w-full items-center gap-3 p-4 text-left transition ${state.confirmed ? "ring-2 ring-[var(--p-pass)]" : ""}`}>
+        <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md border-2 ${state.confirmed ? "border-[var(--p-pass)] bg-[var(--p-pass)] text-white" : "border-[var(--p-faint)]"}`}>{state.confirmed && <Check size={14} />}</span>
+        <span className="text-[13px] leading-snug">
+          <b>{state.confirmed ? "Confirmed with the customer" : "Tap to confirm with the customer"}</b>: this plot is {Math.round(m.areaSqft).toLocaleString("en-IN")} sq ft, {m.widthM.toFixed(2)} m × {m.depthM.toFixed(2)} m.
+        </span>
+      </button>
       <FrameCheck
         corners={state.corners}
         pin={state.pin}
@@ -201,7 +207,7 @@ export function FramePanel({ state, d, update }: { state: ProjectState; d: Deriv
       />
       {m.skewM > 0.3 && <p className="rounded-xl bg-[rgba(201,138,23,.12)] px-3 py-2 text-[12px] text-[var(--p-review)]">The plot is not a true rectangle (corners up to {m.skewM.toFixed(1)} m off). The design uses the average: {m.widthM.toFixed(2)} × {m.depthM.toFixed(2)} m.</p>}
 
-      <Section kicker="Measure" title="Match the survey sketch" right={<Ruler size={16} className="text-[var(--p-muted)]" />}>
+      <More icon={<Ruler size={16} />} title="Adjust to the survey sketch" summary="Type frontage and depth, or turn the frame by a few degrees">
         <p className="text-[12.5px] leading-snug text-[var(--p-muted)]">Drag the four white corners on the map onto the boundary stones, or type the dimensions from the patta / FMB sketch.</p>
         <div className="grid grid-cols-2 gap-2">
           <label className="text-[12px] text-[var(--p-muted)]">
@@ -228,10 +234,10 @@ export function FramePanel({ state, d, update }: { state: ProjectState; d: Deriv
           </span>
         </div>
         <p className="text-[11.5px] text-[var(--p-faint)]">Faces {Math.round(m.bearing)}° (towards the road). Frame started from the OpenStreetMap footprint{state.placeId ? " and the sample survey size" : ""}.</p>
-      </Section>
+      </More>
 
       <div data-coach="geo">
-      <Section kicker="Geo-reference" title="Latitude and longitude">
+      <More icon={<Crosshair size={16} />} title="Coordinates" summary={`Pin and four corners · ${m.centre.lat.toFixed(5)}° N, ${m.centre.lng.toFixed(5)}° E`}>
         <div className="p-card divide-y divide-[var(--p-line)] font-mono text-[11.5px]">
           {(
             [
@@ -257,11 +263,11 @@ export function FramePanel({ state, d, update }: { state: ProjectState; d: Deriv
         >
           Copy corner coordinates
         </button>
-      </Section>
+      </More>
       </div>
 
       <div data-coach="records">
-      <Section kicker="Records" title="Owner and survey details">
+      <More icon={<MapPin size={16} />} title="Owner and land record" summary={[state.owner, state.surveyNo].filter(Boolean).join(" · ") || "Owner name, khasra / survey number"}>
         <div className="space-y-2">
           <input className="p-input" placeholder="Owner name" value={state.owner} onChange={(e) => update((s) => ({ ...s, owner: e.target.value }))} />
           <div className="grid grid-cols-2 gap-2">
@@ -306,15 +312,9 @@ export function FramePanel({ state, d, update }: { state: ProjectState; d: Deriv
             {state.address}
           </p>
         </div>
-      </Section>
+      </More>
       </div>
 
-      <button data-coach="confirm" onClick={() => update((s) => ({ ...s, confirmed: !s.confirmed }))} className={`p-card flex w-full items-center gap-3 p-4 text-left transition ${state.confirmed ? "ring-2 ring-[var(--p-pass)]" : ""}`}>
-        <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md border-2 ${state.confirmed ? "border-[var(--p-pass)] bg-[var(--p-pass)] text-white" : "border-[var(--p-faint)]"}`}>{state.confirmed && <Check size={14} />}</span>
-        <span className="text-[13px] leading-snug">
-          <b>The customer confirms</b> this plot: {Math.round(m.areaSqft).toLocaleString("en-IN")} sq ft, {m.widthM.toFixed(2)} m × {m.depthM.toFixed(2)} m.
-        </span>
-      </button>
     </>
   );
 }
@@ -333,45 +333,17 @@ export function SitePanel({ state, d, osm, view, setView, update }: { state: Pro
   const fsiMax = lim ? lim.far : 2.0;
   return (
     <>
-      <Section kicker="Within 100 m" title="What surrounds the plot">
-        <div className="grid grid-cols-2 gap-2">
-          <Stat label="Street in front" value={`${p.roadWidthM.toFixed(1)} m`} sub={`${state.road?.name ?? state.road?.kind ?? "Unnamed"} · ${state.road?.source ?? "default"}`} tone={state.road?.source === "class default" ? "review" : undefined} />
-          <Stat label="Buildings" value={site ? site.skyline.count : "—"} sub={site ? `median ${site.skyline.medianM.toFixed(1)} m · tallest ${site.skyline.maxM.toFixed(0)} m` : "loading"} />
-          <Stat label="Neighbours" value={site ? `${site.sides.left.toFixed(0)}·${site.sides.right.toFixed(0)}·${site.sides.rear.toFixed(0)} m` : "—"} sub="left · right · rear height" />
-          <Stat label="Green" value={`${greens + (trees ? 1 : 0) ? greens : 0} parks`} sub={`${trees} mapped trees`} />
-          <Stat label="Airport" value={`${ad.km.toFixed(1)} km`} sub={`${ad.code}${ad.km <= 20 ? " · height NOC zone" : ""}`} tone={ad.km <= 20 ? "review" : undefined} />
-          {coastKm !== null ? <Stat label="Coast" value={coastKm < 1 ? `${Math.round(coastKm * 1000)} m` : `${coastKm.toFixed(1)} km`} sub={coastKm < 0.8 ? "near the CRZ line" : "inland of CRZ"} tone={coastKm < 0.8 ? "review" : undefined} /> : <Stat label="Zone" value="Residential" sub="Indore Development Plan 2021" />}
+      <div className="p-card overflow-hidden">
+        <div className="bg-[var(--p-ink)] px-5 py-4 text-[#fbf8f2]">
+          <p className="text-[11px] font-semibold uppercase tracking-[.12em] opacity-70">You can build here</p>
+          <p className="mt-1 text-[22px] font-semibold leading-tight tracking-tight">
+            {state.region === "indore" ? `G+${Math.max(0, Math.floor((env.maxHeightM - 0.45) / 3) - 1)}` : `${env.maxFloors} floors`} · up to {env.maxHeightM} m · {sqft(fsiMax * plotM2)}
+          </p>
+          <p className="mt-1.5 text-[12.5px] opacity-80">
+            {d.route.title} · {d.route.sla.replace(/^Target /, "target ")}
+          </p>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-[12px] text-[var(--p-muted)]">Layer</span>
-          <Seg small value={view.layer} options={[["clay", "Model"], ["real", "Google 3D"], ["heights", "Heights"], ["figure", "Figure"]]} onChange={(v) => setView((x) => ({ ...x, layer: v }))} />
-        </div>
-        <label className="flex items-center gap-2 text-[12.5px] text-[var(--p-muted)]">
-          <input type="checkbox" checked={view.existing} onChange={(e) => setView((x) => ({ ...x, existing: e.target.checked }))} /> Show the existing structure on the plot (to be demolished)
-        </label>
-      </Section>
-
-      <div data-coach="living">
-        <Section kicker="Google Maps Platform" title="Living here">
-          <SiteLife pin={state.pin} />
-        </Section>
       </div>
-
-      <Section kicker="Confirm" title="Street and area">
-        <Slider label="Road width (measure at site)" value={p.roadWidthM} min={3} max={30} step={0.1} onChange={(v) => update((s) => refreshPlans({ ...s, proposal: { ...s.proposal, roadWidthM: +v.toFixed(1) } }))} />
-        {state.region === "indore" ? (
-          <div>
-            <span className="mb-1.5 block text-[12.5px] text-[var(--p-muted)]">Building type</span>
-            <Seg value={state.form} options={[["row", "Row house"], ["semi", "Semi-detached"], ["detached", "Detached"]]} onChange={(v) => update((s) => ({ ...s, form: v }))} />
-          </div>
-        ) : (
-          <div>
-            <span className="mb-1.5 block text-[12.5px] text-[var(--p-muted)]">Area class (master plan)</span>
-            <Seg value={p.areaClass} options={[["other", "Other"], ["continuous", "Continuous"], ["ews", "EWS"]]} onChange={(v) => update((s) => ({ ...s, proposal: { ...s.proposal, areaClass: v } }))} />
-          </div>
-        )}
-      </Section>
-
       <Section kicker={state.region === "indore" ? "MP Bhumi Vikas Rules 2012" : "TN CDBR 2019"} title="What the rules allow here">
         <div className="p-card divide-y divide-[var(--p-line)]">
           {[
@@ -405,6 +377,44 @@ export function SitePanel({ state, d, osm, view, setView, update }: { state: Pro
           The green box in 3D is the volume you may build in. Figures from secondary copies of the rules; confirm with the authority.
         </p>
       </Section>
+      <Section kicker="Confirm" title="Street and area">
+        <Slider label="Road width (measure at site)" value={p.roadWidthM} min={3} max={30} step={0.1} onChange={(v) => update((s) => refreshPlans({ ...s, proposal: { ...s.proposal, roadWidthM: +v.toFixed(1) } }))} />
+        {state.region === "indore" ? (
+          <div>
+            <span className="mb-1.5 block text-[12.5px] text-[var(--p-muted)]">Building type</span>
+            <Seg value={state.form} options={[["row", "Row house"], ["semi", "Semi-detached"], ["detached", "Detached"]]} onChange={(v) => update((s) => ({ ...s, form: v }))} />
+          </div>
+        ) : (
+          <div>
+            <span className="mb-1.5 block text-[12.5px] text-[var(--p-muted)]">Area class (master plan)</span>
+            <Seg value={p.areaClass} options={[["other", "Other"], ["continuous", "Continuous"], ["ews", "EWS"]]} onChange={(v) => update((s) => ({ ...s, proposal: { ...s.proposal, areaClass: v } }))} />
+          </div>
+        )}
+      </Section>
+
+      <Section kicker="Within 100 m" title="What surrounds the plot">
+        <div className="grid grid-cols-2 gap-2">
+          <Stat label="Street in front" value={`${p.roadWidthM.toFixed(1)} m`} sub={`${state.road?.name ?? state.road?.kind ?? "Unnamed"} · ${state.road?.source ?? "default"}`} tone={state.road?.source === "class default" ? "review" : undefined} />
+          <Stat label="Buildings" value={site ? site.skyline.count : "—"} sub={site ? `median ${site.skyline.medianM.toFixed(1)} m · tallest ${site.skyline.maxM.toFixed(0)} m` : "loading"} />
+          <Stat label="Neighbours" value={site ? `${site.sides.left.toFixed(0)}·${site.sides.right.toFixed(0)}·${site.sides.rear.toFixed(0)} m` : "—"} sub="left · right · rear height" />
+          <Stat label="Green" value={`${greens + (trees ? 1 : 0) ? greens : 0} parks`} sub={`${trees} mapped trees`} />
+          <Stat label="Airport" value={`${ad.km.toFixed(1)} km`} sub={`${ad.code}${ad.km <= 20 ? " · height NOC zone" : ""}`} tone={ad.km <= 20 ? "review" : undefined} />
+          {coastKm !== null ? <Stat label="Coast" value={coastKm < 1 ? `${Math.round(coastKm * 1000)} m` : `${coastKm.toFixed(1)} km`} sub={coastKm < 0.8 ? "near the CRZ line" : "inland of CRZ"} tone={coastKm < 0.8 ? "review" : undefined} /> : <Stat label="Zone" value="Residential" sub="Indore Development Plan 2021" />}
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-[12px] text-[var(--p-muted)]">Layer</span>
+          <Seg small value={view.layer} options={[["clay", "Model"], ["real", "Google 3D"], ["heights", "Heights"], ["figure", "Figure"]]} onChange={(v) => setView((x) => ({ ...x, layer: v }))} />
+        </div>
+        <label className="flex items-center gap-2 text-[12.5px] text-[var(--p-muted)]">
+          <input type="checkbox" checked={view.existing} onChange={(e) => setView((x) => ({ ...x, existing: e.target.checked }))} /> Show the existing structure on the plot (to be demolished)
+        </label>
+      </Section>
+
+      <div data-coach="living">
+        <More icon={<Camera size={16} />} title="Living here" summary="Street View around the plot, air, weather and rooftop solar · Google Maps Platform">
+          <SiteLife pin={state.pin} />
+        </More>
+      </div>
     </>
   );
 }

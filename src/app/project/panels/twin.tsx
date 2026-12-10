@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { Box, Camera, Download, Eye, Footprints, Hammer, ImageIcon, Pause, Play, Plane, Sun, Tag, Wrench, X } from "lucide-react";
 import type { Floor, Room } from "@/lib/project/plan";
 import { fixRoom, type Derived, type ProjectState } from "@/lib/project/project";
-import { Pill, Section, Seg, Stat, StatusDot, sqft } from "../kit";
+import { More, Pill, Section, Seg, Stat, StatusDot, sqft } from "../kit";
 import { useMedia } from "@/lib/media";
 import type { TwinHandle } from "../TwinCanvas";
 import type { HoverInfo, ViewName } from "../twin";
@@ -190,21 +190,20 @@ export function TwinPanel({ state, d, view, setView, twin, picked, setPicked, up
           </div>
         </div>
       ) : (
-        <Section kicker="Explore" title="Open any floor, hover any room">
-          <ul className="space-y-1.5 text-[12.5px] text-[var(--p-muted)]">
-            <li>· Pick a floor on the left of the 3D view: the floors above lift away, like a roof-off model.</li>
-            <li>· Hover a room for its size and rule check; click it to walk in at eye level.</li>
-            <li>· Slide the sun across 21 December to see winter shadows on the neighbours.</li>
-            <li>· Press play to watch it built month by month (4D).</li>
-          </ul>
-        </Section>
+        <div className="p-card flex items-start gap-3 p-4 text-[12.5px] leading-snug">
+          <Footprints size={16} className="mt-0.5 shrink-0 text-[var(--p-accent)]" />
+          <p>
+            <b>Tap any room in the 3D view</b> for its size and rule check, then walk in.
+            <span className="block text-[var(--p-muted)]">Floors on the left lift the roof off · ▶ plays the build month by month · the sun slider shows winter shadows.</span>
+          </p>
+        </div>
       )}
 
       <StreetViews twin={twin} placeId={state.placeId} planKey={`${state.planId}|${JSON.stringify(state.program)}|${d.plan.floors.map((x) => x.rooms.length).join(",")}|${state.proposal.floorHeightM}`} />
 
       {state.placeId && <PhotoReal id={state.placeId} />}
 
-      <Section kicker="Floors" title="Area by floor">
+      <More icon={<Box size={16} />} title="Area by floor and exports" summary={`${d.plan.floors.length} levels · save an image · open in Autodesk or Blender (.glb)`}>
         <div className="p-card divide-y divide-[var(--p-line)]">
           {d.plan.floors.map((fl) => (
             <button key={fl.level} onClick={() => setView((v) => ({ ...v, focus: fl.level, progress: null }))} className={`flex w-full items-center justify-between px-4 py-2.5 text-left text-[13px] ${view.focus === fl.level ? "bg-white" : ""}`}>
@@ -213,7 +212,6 @@ export function TwinPanel({ state, d, view, setView, twin, picked, setPicked, up
             </button>
           ))}
         </div>
-      </Section>
 
       <button
         className="p-btn w-full justify-center"
@@ -229,6 +227,7 @@ export function TwinPanel({ state, d, view, setView, twin, picked, setPicked, up
         <Camera size={15} /> Save this view as an image
       </button>
       <ExportModel twin={twin} name={state.placeId ?? "project"} />
+      </More>
 
       {photo && (
         <div className="fixed inset-0 z-[70] grid place-items-center bg-black/60 p-4" onClick={() => setPhoto(null)}>
@@ -260,11 +259,14 @@ export function TwinPanel({ state, d, view, setView, twin, picked, setPicked, up
   );
 }
 
+const FILMS = new Set(["velachery"]);
+
 /** The reel's "3D render to photo": an AI photoreal made from this exact 3D frame, plus films. */
 function PhotoReal({ id }: { id: string }) {
   const [v, setV] = useState<"top" | "34" | "film">("top");
   const ok = useMedia(`/media/project/${id}-top.jpg`, `/media/project/${id}-34.jpg`);
-  const films = useMedia(`/media/project/${id}-flyin.mp4`);
+  // Only Velachery has films; probing the others just produced 404s.
+  const films = useMedia(...(FILMS.has(id) ? [`/media/project/${id}-flyin.mp4`] : []));
   if (!ok) return null;
   const opts: ["top" | "34" | "film", string][] = [["top", "Roof off"], ["34", "Aerial"]];
   if (films) opts.push(["film", "Films"]);
@@ -281,7 +283,7 @@ function PhotoReal({ id }: { id: string }) {
           <img src={`/media/project/${id}-${v}.jpg`} alt={`Photoreal ${v === "top" ? "roof-off view" : "aerial view"} of this design`} className="block w-full" />
           <figure className="absolute bottom-2 left-2 w-[30%] overflow-hidden rounded-lg bg-[#efe9df] shadow-lg ring-2 ring-white">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={`/media/plates/${id}-${v}.png`} alt="The 3D model frame it was made from" className="block w-full" />
+            <img src={`/media/project/${id}-${v}-plate.jpg`} alt="The 3D model frame it was made from" className="block w-full" onError={(e) => ((e.currentTarget.closest("figure") as HTMLElement).style.display = "none")} />
             <figcaption className="bg-white/90 px-1.5 py-0.5 text-[9.5px] font-semibold">3D model</figcaption>
           </figure>
           <span className="absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 font-mono text-[9.5px] text-white/85">AI illustration</span>
@@ -308,8 +310,21 @@ function StreetViews({ twin, placeId, planKey }: { twin: RefObject<TwinHandle | 
   const photos = useMedia(...PHOTO.map((n) => `/media/project/${placeId ?? "none"}-street-${n}.jpg`));
   useEffect(() => {
     // Re-render the four views shortly after the design changes (the model rebuilds first).
-    const t = window.setTimeout(() => setShots(twin.current?.stills(STREET.map(([n]) => n), 560) ?? {}), 1600);
-    return () => window.clearTimeout(t);
+    // One view per idle moment, not all four at once: four full renders in one go froze the page.
+    let stop = false;
+    const names = STREET.map(([n]) => n);
+    const idle = (fn: () => void) => (typeof window.requestIdleCallback === "function" ? window.requestIdleCallback(fn, { timeout: 600 }) : setTimeout(fn, 80));
+    const next = (i: number) => {
+      if (stop || i >= names.length) return;
+      const one = twin.current?.stills([names[i]], 480) ?? {};
+      setShots((s) => ({ ...s, ...one }));
+      idle(() => next(i + 1));
+    };
+    const t = window.setTimeout(() => idle(() => next(0)), 1600);
+    return () => {
+      stop = true;
+      window.clearTimeout(t);
+    };
   }, [planKey, twin]);
   const showPhoto = mode === "photo" && photos && placeId;
   return (

@@ -90,7 +90,7 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
   useEffect(() => {
     if (open) return;
     const show = window.setTimeout(() => setHint(HINT[step] ?? null), 900);
-    const hide = window.setTimeout(() => setHint(null), 8000);
+    const hide = window.setTimeout(() => setHint(null), 5500);
     return () => {
       window.clearTimeout(show);
       window.clearTimeout(hide);

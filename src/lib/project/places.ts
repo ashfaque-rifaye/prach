@@ -87,7 +87,7 @@ export const PLACES: Place[] = [
     units: 2,
     form: "row",
     plot: { widthM: 7.6, depthM: 18.3 },
-    owner: "Sample owner (Indore)",
+    owner: "R. Sharma (sample)",
     surveyNo: "Khasra 000/0 (sample)",
     pattaNo: "Plot 00, Scheme 54 (sample)",
     route: "IMC ABPAS fast-track · 48 h target",

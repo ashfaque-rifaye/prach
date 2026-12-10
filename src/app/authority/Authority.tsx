@@ -92,7 +92,7 @@ export default function Authority() {
         </Link>
       </header>
 
-      <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <main className="p-scroll flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
         <aside className="p-scroll flex max-h-[34vh] shrink-0 flex-col overflow-y-auto border-b border-[var(--p-line)] bg-[#f6f1e8] lg:max-h-none lg:w-[320px] lg:border-b-0 lg:border-r">
           <div className="flex items-center gap-2 px-4 pb-2 pt-4">
             <Inbox size={15} className="text-[var(--p-accent)]" />
@@ -162,14 +162,14 @@ function Review({ f }: { f: Filing }) {
   const inspected = INSPECTION.filter(([k]) => f.inspection[k]).length;
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <div className="flex min-h-0 flex-1 flex-col">
+    <section className="flex shrink-0 flex-col lg:min-h-0 lg:flex-1 lg:shrink lg:flex-row">
+      <div className="flex flex-col lg:min-h-0 lg:flex-1">
         <div className="border-b border-[var(--p-line)] px-5 py-4">
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-mono text-[12px] text-[var(--p-muted)]">{f.id}</p>
             <Pill tone={STATUS[f.status].tone}>{STATUS[f.status].label}</Pill>
             <Pill tone="muted">{route.title}</Pill>
-            <span className="ml-auto text-[11.5px] text-[var(--p-muted)]">Target: {route.sla}</span>
+            <span className="ml-auto text-[11.5px] text-[var(--p-muted)]">Target: {route.sla.replace(/^Target /, "")}</span>
           </div>
           <h2 className="mt-1 text-[20px] font-semibold tracking-tight">{s.owner || "Applicant"}</h2>
           <p className="flex items-center gap-1 text-[12.5px] text-[var(--p-muted)]">
@@ -193,7 +193,7 @@ function Review({ f }: { f: Filing }) {
             ))}
           </div>
         </div>
-        <div className="p-scroll relative min-h-[50vh] flex-1 overflow-y-auto">
+        <div className="p-scroll relative min-h-[50vh] lg:flex-1 lg:overflow-y-auto">
           {tab === "overview" && <Overview f={f} d={d} pct={pct} fails={fails.length} reviews={reviews.length} />}
           {tab === "drawings" && (
             <div className="paper-grid grid gap-4 p-5 md:grid-cols-2">
@@ -316,11 +316,11 @@ function Review({ f }: { f: Filing }) {
       </div>
 
       {/* decision */}
-      <aside className="p-scroll w-full shrink-0 space-y-4 overflow-y-auto border-t border-[var(--p-line)] bg-[#f6f1e8] p-5 lg:w-[340px] lg:border-l lg:border-t-0">
+      <aside className="p-scroll w-full shrink-0 space-y-4 border-t border-[var(--p-line)] bg-[#f6f1e8] p-5 lg:w-[340px] lg:overflow-y-auto lg:border-l lg:border-t-0">
         <div className="p-card p-4">
           <p className="p-kicker">Officer&apos;s decision</p>
           <p className="mt-1 text-[13px] leading-snug text-[var(--p-muted)]">
-            {fails.length ? `${fails.length} automated check${fails.length > 1 ? "s" : ""} fail. Raise a query or reject, or approve with a recorded override.` : reviews.length ? `${reviews.length} item${reviews.length > 1 ? "s" : ""} need confirmation (NOCs, ventilation, side setbacks).` : "All automated checks pass."}
+            {fails.length ? `${fails.length} automated check${fails.length > 1 ? "s" : ""} fail. Raise a query or reject, or approve with a recorded override.` : reviews.length ? `${reviews.length} item${reviews.length > 1 ? "s need" : " needs"} confirmation: ${[...new Set(reviews.map((r) => r.title.replace(/ · .*$/, "")))].join(", ")}.` : "All automated checks pass."}
           </p>
           {lastReply && f.status === "in-review" && <p className="mt-2 rounded-xl bg-[rgba(47,158,111,.1)] px-3 py-2 text-[12px] text-[var(--p-pass)]">Applicant replied: {lastReply.text}</p>}
         </div>

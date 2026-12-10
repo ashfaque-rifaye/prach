@@ -293,7 +293,16 @@ export function StreetTwin({ className = "" }: { className?: string }) {
     let revealAt = 2.8; // auto X-ray reveal after the fly-in
     glide.to(VIEWS.three4.pos, VIEWS.three4.look);
     const tmp = new THREE.Vector3();
+    // Draw only while the section is on screen.
+    let onScreen = true;
+    const io = new IntersectionObserver(([e]) => (onScreen = e.isIntersecting), { rootMargin: "120px" });
+    io.observe(el);
     const loop = () => {
+      if (!onScreen || document.hidden) {
+        clock.getDelta();
+        raf = requestAnimationFrame(loop);
+        return;
+      }
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.elapsedTime;
       if (!glide.tick(dt)) {
@@ -335,6 +344,7 @@ export function StreetTwin({ className = "" }: { className?: string }) {
 
     return () => {
       cancelAnimationFrame(raf);
+      io.disconnect();
       ro.disconnect();
       cv.removeEventListener("pointermove", onMove);
       cv.removeEventListener("click", onClick);
