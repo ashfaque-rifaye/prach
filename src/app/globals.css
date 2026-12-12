@@ -800,3 +800,12 @@ select.field {
     animation: none;
   }
 }
+
+/* segmented step header: icon + name over a thin bar per step */
+.segnav{background:rgba(255,251,245,.82);border:1px solid rgba(43,33,26,.08);box-shadow:0 10px 30px -18px rgba(43,33,26,.35);backdrop-filter:blur(14px)}
+.seg-on{background:#fff;box-shadow:0 6px 18px -10px rgba(226,88,44,.55),inset 0 0 0 1px rgba(226,88,44,.18)}
+.seg-bar{background:#e6dbcc}
+.seg-fill{background:linear-gradient(90deg,#ffb36b,#ff6a3d)}
+.seg-shine{background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent);animation:seg-sh 1.5s linear infinite}
+@keyframes seg-sh{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@media (prefers-reduced-motion:reduce){.seg-shine{animation:none}}

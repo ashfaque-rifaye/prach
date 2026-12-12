@@ -30,7 +30,9 @@ export async function POST(req: Request) {
       // The in-app guide speaks like Jugnu's assistant: Chirp 3 HD "Aoede", en-IN, rate 0.97
       // (Gemini's voice only as a fallback). Film narration ("narrator"/"launch") keeps Gemini TTS.
       const film = style === "narrator" || style === "launch";
-      const audio = film
+      const audio = style === "chirp"
+        ? await chirpTts(text, l, voice)
+        : film
         ? await geminiTts(text, l, style, { voice, rate }).catch((e) => {
             if (e instanceof BudgetError) throw e;
             return chirpTts(text, l);

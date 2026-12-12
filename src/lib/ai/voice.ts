@@ -15,9 +15,12 @@ const VOICE = process.env.CHIRP_VOICE || "Aoede"; // the same voice as Jugnu's a
 
 export const voiceReady = () => !!process.env.GOOGLE_CLOUD_PROJECT && process.env.PRACH_AI === "on";
 
-export async function chirpTts(text: string, lang = "en-IN"): Promise<Buffer> {
+const CHIRP_VOICES = new Set(["Aoede", "Charon", "Kore", "Puck", "Leda", "Orus"]);
+
+/** Chirp 3 HD speech. The guide uses Aoede; the demo film narrates in Charon (the Jugnu film voice). */
+export async function chirpTts(text: string, lang = "en-IN", voice?: string): Promise<Buffer> {
   const clean = text.replace(/\s+/g, " ").trim().slice(0, 700);
-  const name = `${lang}-Chirp3-HD-${VOICE}`;
+  const name = `${lang}-Chirp3-HD-${voice && CHIRP_VOICES.has(voice) ? voice : VOICE}`;
   const key = crypto.createHash("sha1").update(`${name}|${clean}`).digest("hex");
   const file = path.join(CACHE, `${key}.mp3`);
   if (fs.existsSync(file)) return fs.readFileSync(file);

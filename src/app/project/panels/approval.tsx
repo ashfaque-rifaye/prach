@@ -17,6 +17,7 @@ import { encodePermit } from "@/lib/site/handoff";
 import { download, sha256 } from "@/lib/evidence";
 import { FloorSvg, SiteSvg } from "../PlanSheet";
 import { AsBuiltWatch } from "@/components/AsBuiltWatch";
+import { Icon3D } from "@/components/Icon3D";
 import { More, Pill, Section, inr } from "../kit";
 
 type Update = (fn: (s: ProjectState) => ProjectState) => void;
@@ -120,6 +121,38 @@ export function AsBuiltLink({ state, d, className, children }: { state: ProjectS
   );
 }
 
+/** While it is built: the stage check-ins Prach asks for, each compared with the sanctioned plan. */
+function BuildWatch({ permit }: { permit: NonNullable<ReturnType<typeof permitFor>> }) {
+  const floors = Math.max(1, permit.sanctionedStoreys);
+  const stages = [
+    { t: "Plinth", what: `Footprint and setbacks: front ${permit.setbacks.front} m, sides ${permit.setbacks.side1} and ${permit.setbacks.side2} m`, now: true },
+    ...Array.from({ length: floors }, (_, i) => ({ t: `Slab ${i + 1}`, what: i === floors - 1 ? `Last slab allowed. Height up to ${permit.sanctionedHeightM} m` : "Floor height and the stair core", now: false })),
+    { t: "Completion", what: "The full as-built walk-around, then the completion certificate", now: false },
+  ];
+  return (
+    <div data-coach="build-watch" className="border-t border-[var(--p-line)] bg-[#fbf7f0] p-5">
+      <div className="flex items-center gap-2">
+        <Icon3D name="asbuilt" size={26} className="-my-1" />
+        <p className="text-[14.5px] font-semibold">While it&apos;s built</p>
+        <span className="ml-auto rounded-full bg-[#eaf8ef] px-2.5 py-0.5 text-[11px] font-semibold text-[#1d6b40]">Watching</span>
+      </div>
+      <p className="mt-1 text-[12.5px] leading-snug text-[var(--p-muted)]">At each stage, take four photos in Prach, standing on the plot. They carry the place and time. Gemini compares them with this permit, and the officer only hears about it if something is off.</p>
+      <ol className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {stages.map((x, i) => (
+          <li key={x.t} className={`rounded-xl p-3 ${x.now ? "bg-white shadow-sm ring-1 ring-[#f3b79c]" : "bg-white/60 ring-1 ring-[var(--p-line)]"}`}>
+            <p className="flex items-center gap-1.5 text-[12.5px] font-semibold">
+              <span className={`grid size-5 place-items-center rounded-full text-[10px] ${x.now ? "bg-[var(--p-accent)] text-white" : "bg-[var(--p-sunk)] text-[var(--p-muted)]"}`}>{i + 1}</span>
+              {x.t}
+              {x.now && <span className="ml-auto text-[10.5px] font-medium text-[var(--p-accent-2)]">next</span>}
+            </p>
+            <p className="mt-1 text-[11.5px] leading-snug text-[var(--p-muted)]">{x.what}</p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function Tracker({ state, d, app, st }: { state: ProjectState; d: Derived; app: Application; st: Status }) {
   const done = st.index >= d.route.stages.length;
   const [qr, setQr] = useState("");
@@ -179,6 +212,7 @@ function Tracker({ state, d, app, st }: { state: ProjectState; d: Derived; app: 
           {qr && <img src={qr} alt="QR code to the site walk-around" className="h-36 w-36 rounded-xl" />}
         </div>
       )}
+      {done && permit && <BuildWatch permit={permit} />}
       {done && (
         <div className="border-t border-[var(--p-line)] p-4">
           <AsBuiltWatch href={link || undefined} />

@@ -16,6 +16,7 @@ import { newApplicationNo, pickRoute, type Application } from "@/lib/project/app
 import { decide, removeFiling, saveFiling, updateFiling, useFilings, type Filing, type FilingStatus } from "@/lib/project/filings";
 import { useMedia } from "@/lib/media";
 import { AsBuiltWatch } from "@/components/AsBuiltWatch";
+import { CityWatch } from "@/components/CityWatch";
 import { FloorSvg, SiteSvg } from "../project/PlanSheet";
 import { TwinCanvas } from "../project/TwinCanvas";
 import { ruleItems, rulePins } from "../project/panels/rules";
@@ -68,6 +69,7 @@ export default function Authority() {
   const [desk, setDesk] = useState<"all" | "gcc" | "cmda" | "dtcp" | "imc">(() => (getSession()?.city === "Indore" ? "imc" : "all"));
   const [sel, setSel] = useState<string | null>(() => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("app")));
   const [loading, setLoading] = useState(false);
+  const [view, setView] = useState<"inbox" | "watch">(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "watch" ? "watch" : "inbox"));
   const list = filings.filter((f) => desk === "all" || f.state.application?.authority === desk);
   const current = filings.find((f) => f.id === sel) ?? list[0] ?? null;
 
@@ -87,12 +89,21 @@ export default function Authority() {
           <p className="text-[14px] font-semibold leading-tight">Building Permission Desk</p>
           <p className="text-[10.5px] text-[var(--p-muted)]">Prach for authorities · scrutiny, site inspection and decision</p>
         </div>
-        <div className="ml-auto hidden md:block">
+        <div className="ml-auto flex items-center gap-1 rounded-full bg-[var(--p-sunk)] p-1" role="tablist" aria-label="Desk view">
+          {([["inbox", "Inbox"], ["watch", "City watch"]] as const).map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)} className={`h-8 rounded-full px-3.5 text-[12px] font-semibold transition ${view === k ? "bg-[var(--p-ink)] text-white" : "text-[var(--p-muted)] hover:text-[var(--p-ink)]"}`}>
+              {l}
+              {k === "watch" && <span className="ml-1.5 rounded-full bg-[#ff6a3d] px-1.5 text-[10px] text-white">23</span>}
+            </button>
+          ))}
+        </div>
+        <div className="hidden md:block">
           <Seg small value={desk} options={[["all", "All desks"], ["gcc", "GCC"], ["cmda", "CMDA"], ["dtcp", "DTCP"], ["imc", "IMC Indore"]]} onChange={setDesk} />
         </div>
         <UserChip />
       </header>
 
+      {view === "watch" ? <CityWatch /> : (
       <main className="p-scroll flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
         <aside className="p-scroll flex max-h-[34vh] shrink-0 flex-col overflow-y-auto border-b border-[var(--p-line)] bg-[#f6f1e8] lg:max-h-none lg:w-[320px] lg:border-b-0 lg:border-r">
           <div className="flex items-center gap-2 px-4 pb-2 pt-4">
@@ -139,6 +150,7 @@ export default function Authority() {
         </aside>
         {current ? <Review key={current.id} f={current} /> : <div className="grid flex-1 place-items-center text-[13px] text-[var(--p-muted)]">Select an application.</div>}
       </main>
+      )}
     </div>
   );
 }

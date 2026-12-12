@@ -19,6 +19,7 @@ import { track } from "@/lib/analytics/track";
 import type { Floor, Room } from "@/lib/project/plan";
 import { MapCanvas } from "./MapCanvas";
 import { TwinCanvas, type TwinHandle } from "./TwinCanvas";
+import { SeeItBuilt, useSeeItBuilt } from "./SeeItBuilt";
 import type { HoverInfo, Pin } from "./twin";
 import { PinPanel, FramePanel, SitePanel } from "./panels/early";
 import { PlanBoard, PlanPanel } from "./panels/plan";
@@ -191,6 +192,16 @@ export default function Project() {
   }, [state, start]);
 
   const d = useMemo(() => (state ? derive(state) : null), [state]);
+  const [built, setBuilt] = useState(false);
+  const builtOk = useSeeItBuilt(state?.placeId ?? null);
+  useEffect(() => {
+    const on = () => setBuilt(true);
+    window.addEventListener("prach-see-built", on);
+    return () => window.removeEventListener("prach-see-built", on);
+  }, []);
+  useEffect(() => {
+    if (step !== "twin") setBuilt(false);
+  }, [step]);
 
   const update = useCallback((fn: (s: ProjectState) => ProjectState) => setState((s) => (s ? fn(s) : s)), []);
 
@@ -364,13 +375,7 @@ export default function Project() {
             <span className="block max-w-[150px] truncate text-[10.5px] font-normal text-[var(--p-muted)]">{state ? PLACES.find((p) => p.id === state.placeId)?.area ?? "Your address" : "New project"}</span>
           </span>
         </Link>
-        <nav data-coach="steps" aria-label="Steps" className="journey no-scrollbar relative mx-auto flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-[22px] p-1.5">
-          {/* the track under the steps, filled up to the current one, with a light running along it */}
-          <span aria-hidden className="pointer-events-none absolute inset-x-6 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-white/10">
-            <motion.span className="absolute inset-y-0 left-0 overflow-hidden rounded-full bg-gradient-to-r from-[#ffb36b] via-[#ff7a3d] to-[#ff5c8a]" initial={false} animate={{ width: `${(idx / (STEPS.length - 1)) * 100}%` }} transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}>
-              <span className="journey-shine absolute inset-y-0 w-16" />
-            </motion.span>
-          </span>
+        <nav data-coach="steps" aria-label="Steps" className="segnav no-scrollbar relative mx-auto grid min-w-0 flex-1 grid-cols-7 gap-1.5 overflow-x-auto rounded-[18px] px-2 py-1.5 lg:max-w-[880px]">
           {STEPS.map((s, i) => {
             const on = s.id === step;
             const done = i < idx;
@@ -382,39 +387,29 @@ export default function Project() {
                 disabled={off}
                 title={`${s.n} · ${s.title}`}
                 aria-current={on ? "step" : undefined}
-                className={`group relative flex h-11 shrink-0 items-center gap-2 rounded-[16px] px-2 transition disabled:cursor-not-allowed ${on ? "pr-3.5" : "hover:bg-white/[.06]"}`}
+                className={`seg-step group relative flex min-w-[44px] flex-col gap-1.5 rounded-[12px] px-1.5 pb-1 pt-1 text-left transition disabled:cursor-not-allowed ${on ? "seg-on" : "hover:bg-[#f3eadc]"}`}
               >
-                {on && (
-                  <motion.span layoutId="journey-pill" className="journey-pill absolute inset-0 rounded-[16px]" transition={{ type: "spring", stiffness: 380, damping: 32 }} />
-                )}
-                <span className={`relative grid size-8 place-items-center rounded-[11px] transition ${on ? "bg-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,.35)]" : done ? "bg-white/[.08]" : "bg-white/[.04]"}`}>
-                  <Icon3D name={s.icon} size={on ? 26 : 22} className={`transition ${done || on ? "" : "opacity-40 grayscale"}`} />
-                  {done && (
-                    <span className="absolute -bottom-1 -right-1 grid size-[15px] place-items-center rounded-full bg-[#3ccf7a] text-white shadow-[0_0_0_2px_#211913]">
-                      <svg viewBox="0 0 16 16" className="size-2.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg>
-                    </span>
-                  )}
+                <span className="flex items-center gap-1.5">
+                  <span className="relative grid size-8 shrink-0 place-items-center">
+                    <Icon3D name={s.icon} size={on ? 30 : 26} className={`transition ${done || on ? "" : "opacity-70"}`} />
+                    {done && (
+                      <span className="absolute -bottom-0.5 -right-0.5 grid size-[14px] place-items-center rounded-full bg-[#2fb36a] text-white shadow-[0_0_0_2px_#fbf6ee]">
+                        <svg viewBox="0 0 16 16" className="size-2.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg>
+                      </span>
+                    )}
+                  </span>
+                  <span className="hidden min-w-0 leading-none md:block">
+                    <span className={`block font-mono text-[10px] tracking-[0.08em] ${on ? "text-[#e2582c]" : "text-[#9a8a7c]"}`}>{String(s.n).padStart(2, "0")}</span>
+                    <span className={`mt-0.5 block truncate ${on ? "text-[14px] font-semibold text-[#2b211a]" : done ? "text-[13px] font-medium text-[#3d3128]" : "text-[13px] font-medium text-[#6f6052]"}`}>{s.short}</span>
+                  </span>
                 </span>
-                <span className={`relative hidden whitespace-nowrap text-left leading-none md:block ${on ? "" : "max-lg:hidden"}`}>
-                  {on && <span className="mb-1 block font-mono text-[9.5px] uppercase tracking-[0.16em] text-white/70">Step {s.n} of 7</span>}
-                  <span className={`block font-medium ${on ? "text-[13.5px] text-white" : done ? "text-[12px] text-white/75" : "text-[12px] text-white/35"}`}>{s.short}</span>
+                <span className="seg-bar relative block h-[6px] overflow-hidden rounded-full">
+                  <motion.span className="seg-fill absolute inset-y-0 left-0 rounded-full" initial={false} animate={{ width: done ? "100%" : on ? "55%" : "0%" }} transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }} />
+                  {on && <span className="seg-shine absolute inset-0" />}
                 </span>
               </button>
             );
           })}
-          {/* how far along: a small ring */}
-          <span className="relative ml-1 hidden shrink-0 items-center gap-1.5 rounded-[14px] bg-white/[.06] py-1.5 pl-1.5 pr-2.5 xl:flex" title="How far this project is towards a permit">
-            <svg viewBox="0 0 36 36" className="size-7 -rotate-90">
-              <circle cx="18" cy="18" r="15" fill="none" stroke="rgba(255,255,255,.12)" strokeWidth="4" />
-              <motion.circle cx="18" cy="18" r="15" fill="none" stroke="url(#jg)" strokeWidth="4" strokeLinecap="round" strokeDasharray={94.2} initial={false} animate={{ strokeDashoffset: 94.2 * (1 - (idx + 1) / STEPS.length) }} transition={{ duration: 0.7 }} />
-              <defs>
-                <linearGradient id="jg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffb36b" /><stop offset="1" stopColor="#ff5c8a" /></linearGradient>
-              </defs>
-            </svg>
-            <span className="font-mono text-[11px] leading-tight text-white/80">
-              {Math.round(((idx + 1) / STEPS.length) * 100)}%<span className="block text-[9px] text-white/45">to permit</span>
-            </span>
-          </span>
         </nav>
         <div className="hidden items-center gap-1.5 lg:flex">
           {state && (
@@ -507,6 +502,26 @@ export default function Project() {
                 onProgressText={setProgressText}
               />
             </div>
+          )}
+          {canvasKind === "twin" && state && d && step === "twin" && builtOk && (
+            <>
+              {!built && (
+                <button data-coach="see-built-btn" onClick={() => setBuilt(true)} className="absolute bottom-4 right-4 z-20 flex h-11 items-center gap-2 rounded-full bg-[linear-gradient(135deg,#2a1d15,#120c09)] pl-2 pr-4 text-[13px] font-semibold text-white shadow-[0_12px_30px_-10px_rgba(0,0,0,.6)] ring-1 ring-white/10">
+                  <span className="grid size-8 place-items-center rounded-full bg-[linear-gradient(135deg,#ffb36b,#ff6a3d)]">✦</span> See it built
+                </button>
+              )}
+              <AnimatePresence>
+                {built && state.placeId && (
+                  <SeeItBuilt
+                    twin={twin}
+                    placeId={state.placeId}
+                    area={PLACES.find((p) => p.id === state.placeId)?.area ?? "Your plot"}
+                    coords={`${state.pin.lat.toFixed(4)} N, ${state.pin.lng.toFixed(4)} E`}
+                    onClose={() => setBuilt(false)}
+                  />
+                )}
+              </AnimatePresence>
+            </>
           )}
           {canvasKind === "twin" && state && d && !(step === "site" && view.layer === "real") && (
             <>
