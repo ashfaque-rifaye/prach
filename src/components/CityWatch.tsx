@@ -159,6 +159,18 @@ export function CityWatch() {
               <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[var(--p-muted)]">Gemini, against the sanctioned plan</p>
               <p className="mt-1">Three slabs are visible. The permit allows ground plus one. Footprint and front setback still match. Photos were taken in the app, on the plot, 2 days ago.</p>
             </div>
+            <ul data-coach="watch-signals" className="mt-2 grid grid-cols-2 gap-1.5 text-[11.5px]">
+              {[
+                ["Owner's photos", "Slab 3 not in the permit", false],
+                ["Sky watch", "Height from shadow 9.7 m of 6.45", false],
+                ["City eyes", "Shop shutter on the front", false],
+                ["Utility gate", "Commercial power request held", true],
+              ].map(([t, v, held]) => (
+                <li key={t as string} className={`rounded-lg px-2.5 py-1.5 ring-1 ${held ? "bg-[#fff6ec] ring-[#f3d2b4]" : "bg-[#fdeeee] ring-[#f3c4c4]"}`}>
+                  <b className="font-semibold">{t}</b> · {v}
+                </li>
+              ))}
+            </ul>
             <div className="mt-3 flex flex-wrap gap-2">
               <button onClick={() => setSent("notice")} className={`flex h-9 items-center gap-1.5 rounded-full px-4 text-[12.5px] font-semibold ${sent === "notice" ? "bg-[#2fb36a] text-white" : "bg-[var(--p-ink)] text-white"}`}>
                 {sent === "notice" ? <CheckCheck size={14} /> : <Send size={14} />} {sent === "notice" ? "Notice sent · 15 days to fix or revise" : "Send notice"}

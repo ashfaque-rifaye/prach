@@ -20,6 +20,7 @@ import type { Floor, Room } from "@/lib/project/plan";
 import { MapCanvas } from "./MapCanvas";
 import { TwinCanvas, type TwinHandle } from "./TwinCanvas";
 import { SeeItBuilt, useSeeItBuilt } from "./SeeItBuilt";
+import { AfterBoard, AfterPanel, type Method } from "./AfterPermit";
 import type { HoverInfo, Pin } from "./twin";
 import { PinPanel, FramePanel, SitePanel } from "./panels/early";
 import { PlanBoard, PlanPanel } from "./panels/plan";
@@ -29,7 +30,7 @@ import { ApprovalBoard, ApprovalPanel, AsBuiltLink } from "./panels/approval";
 import { Guide, type AgentAction } from "./Guide";
 import { VastuCard } from "./VastuCard";
 
-export type StepId = "pin" | "frame" | "site" | "plan" | "twin" | "rules" | "submit";
+export type StepId = "pin" | "frame" | "site" | "plan" | "twin" | "rules" | "submit" | "build";
 
 export const STEPS: { id: StepId; n: number; title: string; short: string; icon: Icon3DName; desc: string; tour: string }[] = [
   { id: "pin", n: 1, title: "Pin the address", short: "Pin", icon: "pin", desc: "Find the client's plot on the satellite map.", tour: "Start from the client's address: Google search or a tap on the satellite map. No globe, straight to the plot." },
@@ -39,6 +40,8 @@ export const STEPS: { id: StepId; n: number; title: string; short: string; icon:
   { id: "twin", n: 5, title: "3D twin", short: "3D", icon: "twin", desc: "Roof-off model on its street: walk in, and see the view from home at any hour.", tour: "The roof lifts off: every room on its real street. Hover a room, walk in, look out of a window or from the terrace, and play a day at home from sunrise to night." },
   { id: "rules", n: 6, title: "Rule check", short: "Rules", icon: "rules", desc: "What you can, cannot, and should do instead.", tour: "Every rule checked and pinned on the model: you can, you cannot, and do this instead, with one-click fixes." },
   { id: "submit", n: 7, title: "Submit for approval", short: "Approval", icon: "submit", desc: "The right office, its form, documents, fees and tracking.", tour: "Prach picks the right office and route, fills its form, lists documents and fees, and tracks the file while the officer reviews it on their desk." },
+  // after the permit: a stage of its own, not part of getting the permit
+  { id: "build", n: 8, title: "After the permit", short: "Build", icon: "asbuilt", desc: "While it's built and once it's done: five checks against this permit.", tour: "The permit isn't the end. The owner's stage photos, Sky watch, City eyes, the AR ghost scan and the utility gate keep checking the house against its permit. The officer only hears about drift." },
 ];
 
 // Saved work belongs to the signed-in user.
@@ -165,7 +168,7 @@ export default function Project() {
     linked.current = true;
     const q = new URLSearchParams(window.location.search);
     const place = PLACES.find((p) => p.id === q.get("place"));
-    const alias: Record<string, StepId> = { "3d": "twin", approval: "submit" };
+    const alias: Record<string, StepId> = { "3d": "twin", approval: "submit", after: "build" };
     const want = q.get("step") ?? "frame";
     const stepId = (alias[want] ?? (STEPS.some((x) => x.id === want) ? want : "frame")) as StepId;
     // /project?step=3d (from the dashboard) opens the saved project at that step.
@@ -193,15 +196,13 @@ export default function Project() {
 
   const d = useMemo(() => (state ? derive(state) : null), [state]);
   const [built, setBuilt] = useState(false);
+  const [method, setMethod] = useState<Method>("owner");
   const builtOk = useSeeItBuilt(state?.placeId ?? null);
   useEffect(() => {
     const on = () => setBuilt(true);
     window.addEventListener("prach-see-built", on);
     return () => window.removeEventListener("prach-see-built", on);
   }, []);
-  useEffect(() => {
-    if (step !== "twin") setBuilt(false);
-  }, [step]);
 
   const update = useCallback((fn: (s: ProjectState) => ProjectState) => setState((s) => (s ? fn(s) : s)), []);
 
@@ -219,11 +220,12 @@ export default function Project() {
 
   const pins: Pin[] = useMemo(() => (state && d && (step === "rules" || step === "twin") ? rulePins(state, d) : []), [state, d, step]);
 
-  const canvasKind = step === "pin" || step === "frame" ? "map" : step === "plan" ? "plan" : step === "submit" ? "approval" : "twin";
+  const canvasKind = step === "pin" || step === "frame" ? "map" : step === "plan" ? "plan" : step === "submit" ? "approval" : step === "build" ? "after" : "twin";
 
   const go = (id: StepId) => {
     if (!state && id !== "pin") return;
     setStep(id);
+    setBuilt(false);
     setHover(null);
     // The 3D scene stays alive between steps, so frame the camera for the step we arrive at.
     if (id !== step) window.setTimeout(() => (id === "twin" ? twin.current?.flyIn() : id === "rules" ? twin.current?.view("aerial") : id === "site" ? twin.current?.view("context") : null), 60);
@@ -231,7 +233,17 @@ export default function Project() {
       const homes = d?.plan.floors.filter((f) => f.use === "home") ?? [];
       setView((v) => ({ ...v, focus: id === "twin" ? (homes[0]?.level ?? 0) : "all", progress: null }));
     }
-  };
+  };  // the approval tracker's "After the permit" row
+  const goRef = useRef(go);
+  useEffect(() => {
+    goRef.current = go;
+  });
+  useEffect(() => {
+    const on = (e: Event) => goRef.current((e as CustomEvent).detail as StepId);
+    window.addEventListener("prach-go", on);
+    return () => window.removeEventListener("prach-go", on);
+  }, []);
+
   const idx = STEPS.findIndex((s) => s.id === step);
 
   // Guided onboarding: loads the sample plot, then spotlights each control in turn.
@@ -375,19 +387,27 @@ export default function Project() {
             <span className="block max-w-[150px] truncate text-[10.5px] font-normal text-[var(--p-muted)]">{state ? PLACES.find((p) => p.id === state.placeId)?.area ?? "Your address" : "New project"}</span>
           </span>
         </Link>
-        <nav data-coach="steps" aria-label="Steps" className="segnav no-scrollbar relative mx-auto grid min-w-0 flex-1 grid-cols-7 gap-1.5 overflow-x-auto rounded-[18px] px-2 py-1.5 lg:max-w-[880px]">
+        <nav data-coach="steps" aria-label="Steps" className="segnav no-scrollbar relative mx-auto flex min-w-0 flex-1 gap-1.5 overflow-x-auto rounded-[18px] px-2 py-1.5 lg:max-w-[980px]">
           {STEPS.map((s, i) => {
             const on = s.id === step;
             const done = i < idx;
             const off = !state && s.id !== "pin";
+            const after = s.id === "build";
             return (
+              <div key={s.id} className={`flex min-w-[44px] flex-1 items-stretch gap-1.5 ${after ? "flex-[1.1]" : ""}`}>
+              {after && (
+                <span className="flex shrink-0 flex-col items-center justify-center px-0.5" aria-hidden>
+                  <span className="h-full w-px bg-[#d9c8b4]" />
+                  <span className="my-0.5 whitespace-nowrap font-mono text-[8.5px] uppercase leading-none tracking-[0.12em] text-[#b0623b] [writing-mode:vertical-rl] rotate-180">After permit</span>
+                  <span className="h-full w-px bg-[#d9c8b4]" />
+                </span>
+              )}
               <button
-                key={s.id}
                 onClick={() => go(s.id)}
                 disabled={off}
                 title={`${s.n} · ${s.title}`}
                 aria-current={on ? "step" : undefined}
-                className={`seg-step group relative flex min-w-[44px] flex-col gap-1.5 rounded-[12px] px-1.5 pb-1 pt-1 text-left transition disabled:cursor-not-allowed ${on ? "seg-on" : "hover:bg-[#f3eadc]"}`}
+                className={`seg-step group relative flex min-w-0 flex-1 flex-col gap-1.5 rounded-[12px] px-1.5 pb-1 pt-1 text-left transition disabled:cursor-not-allowed ${on ? "seg-on" : after ? "bg-[#fbeee3] hover:bg-[#f6e2d2]" : "hover:bg-[#f3eadc]"}`}
               >
                 <span className="flex items-center gap-1.5">
                   <span className="relative grid size-8 shrink-0 place-items-center">
@@ -408,6 +428,7 @@ export default function Project() {
                   {on && <span className="seg-shine absolute inset-0" />}
                 </span>
               </button>
+              </div>
             );
           })}
         </nav>
@@ -544,6 +565,7 @@ export default function Project() {
           )}
           {canvasKind === "plan" && state && d && <PlanBoard state={state} d={d} origin={origin} picked={picked} setPicked={setPicked} update={update} />}
           {canvasKind === "approval" && state && d && <ApprovalBoard state={state} d={d} origin={origin} />}
+          {canvasKind === "after" && <AfterBoard method={method} />}
 
           <AnimatePresence>
             {busy && (
@@ -560,7 +582,7 @@ export default function Project() {
         <aside className="p-scroll flex min-h-0 w-full flex-1 flex-col overflow-y-auto rounded-[22px] border border-[var(--p-line)] bg-[#f6f1e8] lg:w-[420px] lg:flex-none lg:shrink-0 lg:rounded-[26px]">
           <div className="sticky top-0 z-10 border-b border-[var(--p-line)] bg-[#f6f1e8]/95 px-4 pb-2.5 pt-3 backdrop-blur sm:px-5 sm:pb-3 sm:pt-4">
             <p className="p-kicker">
-              Step {STEPS[idx].n} of 7{state ? ` · ${PLACES.find((p) => p.id === state.placeId)?.area ?? "Your address"}` : ""}
+              {step === "build" ? "After the permit" : `Step ${STEPS[idx].n} of 7`}{state ? ` · ${PLACES.find((p) => p.id === state.placeId)?.area ?? "Your address"}` : ""}
             </p>
             <h2 className="mt-0.5 text-[19px] font-semibold tracking-tight sm:text-[22px]">{STEPS[idx].title}</h2>
             <p className="mt-0.5 hidden text-[12.5px] text-[var(--p-muted)] sm:block">{STEPS[idx].desc}</p>
@@ -573,6 +595,7 @@ export default function Project() {
             {step === "twin" && state && d && <TwinPanel state={state} d={d} view={view} setView={setView} twin={twin} picked={picked} setPicked={setPicked} update={update} />}
             {step === "rules" && state && d && <RulesPanel state={state} d={d} update={update} say={say} setView={setView} twin={twin} />}
             {step === "submit" && state && d && <ApprovalPanel state={state} d={d} update={update} say={say} />}
+            {step === "build" && state && d && <AfterPanel state={state} d={d} method={method} setMethod={setMethod} />}
           </div>
           {state && (
             <div className="sticky bottom-0 flex items-center gap-2 border-t border-[var(--p-line)] bg-[#f6f1e8]/95 px-5 py-3 backdrop-blur">
