@@ -38,13 +38,14 @@ export function SeeItBuilt({ twin, placeId, area, coords, onClose }: { twin: Ref
     let stop = false;
     const timers: number[] = [];
     setPhase("read");
-    setStill(a.plate ? a.plate(placeId) : "");
+    // keep the last frame on screen until the new one is ready, so switching angles never flashes dark
+    if (a.plate) setStill(a.plate(placeId));
     if (!a.plate) {
       twin.current?.view(a.view);
       const t = window.setTimeout(() => {
         if (stop) return;
         const s = twin.current?.stills([a.view], 1280) ?? {};
-        setStill(s[a.view] ?? "");
+        if (s[a.view]) setStill(s[a.view]);
       }, 700);
       timers.push(t);
     }
@@ -59,7 +60,7 @@ export function SeeItBuilt({ twin, placeId, area, coords, onClose }: { twin: Ref
   }, [angle, placeId]);
 
   return (
-    <motion.div data-coach="see-built" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-30 overflow-hidden bg-[#1a120d]">
+    <motion.div data-coach="see-built" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className={`absolute inset-0 z-30 overflow-hidden ${still ? "bg-[#1a120d]" : "bg-transparent"}`}>
       {/* the live 3D frame */}
       {still && (
         // eslint-disable-next-line @next/next/no-img-element
