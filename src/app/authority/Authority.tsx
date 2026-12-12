@@ -1,11 +1,12 @@
 "use client";
+import { LiveTwin } from "../projects/LiveTwin";
 
 import { UserChip } from "@/components/UserChip";
 import { getSession } from "@/lib/auth/session";
 import { Icon3D } from "@/components/Icon3D";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, BadgeCheck, CheckCheck, CircleX, ClipboardList, FileText, Inbox, LoaderCircle, MapPin, MessageSquareWarning, PenLine, Plus, Ruler, ScanSearch, Sparkles, Trash2 } from "lucide-react";
+import { ArrowUpRight, BadgeCheck, Box, CheckCheck, CircleX, ClipboardList, FileText, Inbox, LoaderCircle, MapPin, MessageSquareWarning, PenLine, Plus, Ruler, ScanSearch, Sparkles, Trash2 } from "lucide-react";
 import { parseOverpass, readSite, type OsmData } from "@/lib/site/osm";
 import { SQFT_PER_M2 } from "@/lib/site/geo";
 import { PLACES } from "@/lib/project/places";
@@ -405,7 +406,6 @@ function Review({ f }: { f: Filing }) {
 
 function Overview({ f, d, pct, fails, reviews }: { f: Filing; d: ReturnType<typeof derive>; pct: number; fails: number; reviews: number }) {
   const s = f.state;
-  const photo = useMedia(`/media/project/${s.placeId}-34.jpg`);
   const p = s.proposal;
   const rows: [string, string][] = [
     ["Plot", `${Math.round(d.measure.areaSqft).toLocaleString("en-IN")} sq ft · ${p.plotWidthM.toFixed(2)} × ${p.plotDepthM.toFixed(2)} m`],
@@ -444,15 +444,12 @@ function Overview({ f, d, pct, fails, reviews }: { f: Filing; d: ReturnType<type
         </dl>
       </div>
       <div className="space-y-4">
-        {photo && (
-          <figure className="p-card overflow-hidden">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={`/media/project/${s.placeId}-34.jpg`} alt="AI photoreal of the proposed building" className="w-full" />
-            <figcaption className="flex items-center gap-1.5 px-3 py-2 text-[11px] text-[var(--p-muted)]">
-              <Sparkles size={12} /> AI illustration of the proposal (made from its 3D model)
-            </figcaption>
-          </figure>
-        )}
+        <figure className="p-card overflow-hidden">
+          <LiveTwin state={s} d={d} className="relative h-[300px] bg-[#120c08]" />
+          <figcaption className="flex items-center gap-1.5 px-3 py-2 text-[11px] text-[var(--p-muted)]">
+            <Box size={12} /> The filed model, live on its real street (the same 3D the applicant saw)
+          </figcaption>
+        </figure>
         {f.status === "approved" && <AsBuiltWatch />}
         <div className="p-card p-4 text-[12.5px]">
           <p className="mb-1 flex items-center gap-2 font-semibold">

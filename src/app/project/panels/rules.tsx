@@ -8,6 +8,7 @@ import { SQFT_PER_M2 } from "@/lib/site/geo";
 import { derive, fixRoom, refreshPlans, type Derived, type ProjectState } from "@/lib/project/project";
 import { fixSite, indoreLimits, type RoomIssue } from "@/lib/project/rules";
 import { Pill, Section, StatusDot } from "../kit";
+import { SpotScan } from "../SpotScan";
 import type { TwinHandle } from "../TwinCanvas";
 import type { Pin } from "../twin";
 import type { ViewState } from "../Project";
@@ -146,37 +147,48 @@ export function RulesPanel({ state, d, update, say, setView, twin }: { state: Pr
   const pct = Math.round((passCount / Math.max(1, total)) * 100);
 
   const fixAll = () => {
-    let next = state;
-    const changes: string[] = [];
+    const failsOf = (x: ProjectState) => ruleItems(x, derive(x)).filter((i) => i.status === "fail").length;
+    // Grow rooms that are too small, repeating until a pass changes nothing (growing one room can squeeze its neighbour).
+    const growRooms = (start: ProjectState, changes: string[]) => {
+      let next = start;
+      for (let pass = 0; pass < 5; pass++) {
+        let moved = false;
+        for (const it of ruleItems(next, derive(next)).filter((i) => i.room?.grow)) {
+          const r = it.room!;
+          const q = fixRoom(next, r.floor, r.roomId!, r.grow!);
+          if (q) {
+            next = q;
+            moved = true;
+            const label = `${r.title.split(":")[0]} enlarged`;
+            if (!changes.includes(label)) changes.push(label);
+          }
+        }
+        if (!moved) break;
+      }
+      return next;
+    };
+    type Cand = { s: ProjectState; changes: string[]; fails: number };
+    const cands: Cand[] = [];
+    const tryOne = (base: ProjectState, changes: string[]) => {
+      const ch = [...changes];
+      const s2 = growRooms(base, ch);
+      cands.push({ s: s2, changes: ch, fails: failsOf(s2) });
+    };
     const site = fixSite(state.region, state.proposal, state.form, state.pin);
     if (site.changes.length) {
-      next = refreshPlans({ ...next, proposal: site.proposal });
-      changes.push(...site.changes);
+      const moved = refreshPlans({ ...state, proposal: site.proposal });
+      tryOne(moved, site.changes);
+      // A smaller footprint can squeeze the chosen layout: also try every suggested layout on it.
+      for (const p of moved.plans.filter((x) => x.source === "suggested" && x.id !== moved.planId)) tryOne({ ...moved, planId: p.id }, [...site.changes, `Switched to ${p.name}`]);
     }
-    // then rooms: repeat until a pass changes nothing (growing one room can squeeze its neighbour)
-    for (let pass = 0; pass < 5; pass++) {
-      let moved = false;
-      for (const it of ruleItems(next, derive(next)).filter((i) => i.room?.grow)) {
-        const r = it.room!;
-        const q = fixRoom(next, r.floor, r.roomId!, r.grow!);
-        if (q) {
-          next = q;
-          moved = true;
-          const label = `${r.title.split(":")[0]} enlarged`;
-          if (!changes.includes(label)) changes.push(label);
-        }
-      }
-      if (!moved) break;
-    }
-    // Rooms without light on a closed (party-wall) plot: the courtyard layout fixes that.
-    const dn = derive(next);
-    if (dn.rooms.some((r) => r.status === "fail" && /light and air/.test(r.title)) && dn.plan.source === "suggested" && !dn.plan.id.startsWith("suggest-courtyard")) {
-      const court = next.plans.find((p) => p.id.startsWith("suggest-courtyard"));
-      if (court) {
-        next = { ...next, planId: court.id };
-        changes.push("Switched to Option B · Courtyard so every room gets light");
-      }
-    }
+    // And the footprint as drawn, fixing rooms only; and each suggested layout on it.
+    tryOne(state, []);
+    if (d.plan.source === "suggested") for (const p of state.plans.filter((x) => x.source === "suggested" && x.id !== state.planId)) tryOne({ ...state, planId: p.id }, [`Switched to ${p.name}`]);
+    // Fewest rejections wins; on a tie the earlier (fewer layout changes) candidate stays.
+    const best = cands.reduce((a, b) => (b.fails < a.fails ? b : a));
+    const before = failsOf(state);
+    const next = best.fails < before ? best.s : state;
+    const changes = best.fails < before ? best.changes : [];
     update(() => next);
     // Say what was resolved (every rejected item that is gone), not only the edits made.
     const after = new Set(ruleItems(next, derive(next)).filter((i) => i.status === "fail").map((i) => i.title));
@@ -187,7 +199,9 @@ export function RulesPanel({ state, d, update, say, setView, twin }: { state: Pr
         ? `Fixed ${solved.length} of ${fails.length}: ${counted.join(" · ")}${changes.length ? ` — ${changes.slice(0, 2).join("; ")}` : ""}`
         : changes.length
           ? `Changed: ${changes.slice(0, 3).join(" · ")}`
-          : "Nothing Prach can change automatically. See the notes.",
+          : site.changes.length
+            ? `Not changed: ${site.changes[0].replace(/\.$/, "")} would leave the house too narrow for its rooms. Try one floor less or no stilt (taller buildings need wider open spaces), or ask the authority for a relaxation.`
+            : "Nothing Prach can change automatically. See the notes.",
     );
   };
 
@@ -231,6 +245,7 @@ export function RulesPanel({ state, d, update, say, setView, twin }: { state: Pr
         )}
       </div>
 
+      <SpotScan state={state} d={d} />
       {fails.length > 0 && (
         <Section kicker="You cannot" title="These would be rejected">
           <RuleList items={fails} onFocus={focusItem} update={update} state={state} />

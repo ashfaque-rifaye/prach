@@ -3,6 +3,8 @@
 import { getSession } from "@/lib/auth/session";
 import { DocCheck } from "../DocCheck";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "motion/react";
 import QRCode from "qrcode";
 import { ArrowUpRight, BadgeCheck, CircleDashed, Clock, CreditCard, Download, FastForward, FileCheck2, FileWarning, Landmark, LoaderCircle, MessageSquareWarning, Paperclip, PenLine, Play, Pause, Send, Smartphone, Sparkles } from "lucide-react";
 import { formFields, newApplicationNo, stageAt, type Application } from "@/lib/project/approval";
@@ -201,6 +203,7 @@ export function ApprovalPanel({ state, d, update, say }: { state: ProjectState; 
   const [signer, setSigner] = useState(state.owner);
   const [agree, setAgree] = useState(false);
   const [auto, setAuto] = useState(false);
+  const [filedPop, setFiledPop] = useState<{ id: string; hash: string } | null>(null);
   const fileFor = useRef<string | null>(null);
   const fileIn = useRef<HTMLInputElement>(null);
   const docs = state.docs ?? {};
@@ -242,10 +245,18 @@ export function ApprovalPanel({ state, d, update, say }: { state: ProjectState; 
     update((s) => ({ ...s, application: a }));
     saveFiling({ id, userId: getSession()?.id, filedAt: Date.now(), state: { ...state, application: a }, status: "submitted", inspection: {}, decisions: [{ at: Date.now(), by: signer, action: "note", text: `Filed with ${r.authority.short} · ${r.title}` }] });
     say(`Application ${id} filed. It is now on the ${r.authority.short} review desk.`);
+    setFiledPop({ id, hash });
   };
 
   return (
     <>
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {filedPop && <FiledPopup id={filedPop.id} hash={filedPop.hash} authority={r.authority.name} short={r.authority.short} portal={r.authority.portal.name} onClose={() => setFiledPop(null)} />}
+          </AnimatePresence>,
+          document.body,
+        )}
       <div className="p-card overflow-hidden">
         <div className="bg-[var(--p-ink)] p-4 text-[#fbf8f2]">
           <p className="text-[11px] font-semibold uppercase tracking-[.12em] opacity-70">{r.authority.state} · {r.authority.short}</p>
@@ -353,6 +364,9 @@ export function ApprovalPanel({ state, d, update, say }: { state: ProjectState; 
             </label>
             {blocked && <p className="rounded-xl bg-[rgba(214,60,82,.1)] px-3 py-2 text-[12.5px] font-medium text-[var(--p-fail)]">The rule check still has failures. Fix them in step 6 first — the authority would reject this.</p>}
             {missing.length > 0 && !blocked && <p className="text-[12px] text-[var(--p-review)]">Missing: {missing.map((m) => m.title).join(", ")}.</p>}
+            {!blocked && missing.length === 0 && (signer.trim().length < 3 || !agree) && (
+              <p className="text-[12px] text-[var(--p-muted)]">To sign: {[signer.trim().length < 3 && "type the applicant's full name", !agree && "tick the declaration"].filter(Boolean).join(" and ")}.</p>
+            )}
             <button onClick={submit} disabled={blocked || !agree || signer.trim().length < 3 || missing.length > 0} className="p-btn p-btn-accent w-full justify-center">
               <PenLine size={15} /> Sign and file with {r.authority.short}
             </button>
@@ -434,5 +448,53 @@ export function ApprovalPanel({ state, d, update, say }: { state: ProjectState; 
         </ul>
       </More>
     </>
+  );
+}
+
+/** The moment of filing: a clear confirmation that the application reached the corporation, and what happens next. */
+function FiledPopup({ id, hash, authority, short, portal, onClose }: { id: string; hash: string; authority: string; short: string; portal: string; onClose: () => void }) {
+  const next = [
+    ["Auto-scrutiny", "The rule engine re-checks every clause on the corporation's side"],
+    ["Officer review", `A ${short} building officer reads the file and the AI notes`],
+    ["Permit + QR", "Signed digitally; anyone can verify it with the QR"],
+  ];
+  return (
+    <motion.div role="dialog" aria-modal="true" aria-label="Application filed" data-coach="filed-popup" className="fixed inset-0 z-[90] grid place-items-center bg-[rgba(20,14,10,.45)] p-4 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
+      <motion.div onClick={(e) => e.stopPropagation()} initial={{ y: 30, scale: 0.94, opacity: 0 }} animate={{ y: 0, scale: 1, opacity: 1 }} exit={{ y: 20, opacity: 0 }} transition={{ type: "spring", stiffness: 260, damping: 24 }} className="relative w-full max-w-[460px] overflow-hidden rounded-[28px] bg-[#fbf8f2] shadow-[0_40px_120px_-30px_rgba(0,0,0,.6)]">
+        <div className="relative overflow-hidden bg-[linear-gradient(135deg,#2a211b,#4a372a)] px-6 pb-6 pt-7 text-[#fbf8f2]">
+          {[...Array(14)].map((_, i) => (
+            <motion.span key={i} className="absolute size-1.5 rounded-full" style={{ left: `${8 + ((i * 53) % 84)}%`, top: "60%", background: i % 2 ? "#f0a35e" : "#7fe3ff" }} initial={{ y: 0, opacity: 1 }} animate={{ y: -90 - (i % 5) * 18, opacity: 0 }} transition={{ duration: 1.4, delay: 0.25 + (i % 7) * 0.05, ease: "easeOut" }} />
+          ))}
+          <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 300, damping: 16, delay: 0.1 }} className="grid size-14 place-items-center rounded-full bg-[linear-gradient(135deg,#4fbf7a,#2f9e6f)] shadow-[0_0_0_8px_rgba(79,191,122,.18)]">
+            <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+              <motion.path d="M5 12.5l4.5 4.5L19 7.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.5, delay: 0.35 }} />
+            </svg>
+          </motion.div>
+          <p className="mt-4 font-mono text-[10.5px] uppercase tracking-[0.18em] text-[#f0a35e]">Filed · {portal}</p>
+          <h3 className="mt-1 text-[24px] font-semibold leading-tight tracking-tight">Your application is with {authority}</h3>
+          <p className="mt-2 font-mono text-[12px] text-white/70">
+            {id} · drawing hash {hash}
+          </p>
+        </div>
+        <div className="px-6 py-5">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--p-muted)]">What happens next</p>
+          <ol className="mt-3 space-y-3">
+            {next.map(([t, x], i) => (
+              <motion.li key={t} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.5 + i * 0.12 }} className="flex gap-3">
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[rgba(232,116,59,.12)] text-[11px] font-bold text-[var(--p-accent-2)]">{i + 1}</span>
+                <span className="text-[13px] leading-snug">
+                  <b className="font-semibold">{t}</b>
+                  <span className="block text-[12px] text-[var(--p-muted)]">{x}</span>
+                </span>
+              </motion.li>
+            ))}
+          </ol>
+          <p className="mt-4 rounded-2xl bg-[var(--p-sunk)] px-3.5 py-2.5 text-[12px] leading-snug text-[var(--p-muted)]">You will get an SMS at every stage. Track it here or under My projects.</p>
+          <button onClick={onClose} className="p-btn p-btn-primary mt-4 h-11 w-full justify-center text-[14px]">
+            Track my application
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
   );
 }

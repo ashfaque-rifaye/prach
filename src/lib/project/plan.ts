@@ -50,6 +50,9 @@ export interface Floor {
   use: FloorUse;
   rooms: Room[];
   doors: Seg[];
+  /** Doors and windows the user placed by hand (kept through edits; auto doors are recomputed). */
+  extraDoors?: Seg[];
+  windows?: Seg[];
 }
 
 export interface Plan {
@@ -299,8 +302,8 @@ function parkingFloor(W: number, D: number, label: string, level: number, centra
   return { level, label, use: "parking", rooms, doors: [] };
 }
 
-function terraceFloor(W: number, D: number, level: number, stairX: number): Floor {
-  const rooms = [room("stair", stairX, 0, STAIR_W, STAIR_D, "Stair head room"), room("terrace", 0, 0, W, D, "Open terrace")];
+function terraceFloor(W: number, D: number, level: number, stairX: number, sw = STAIR_W, sd = STAIR_D): Floor {
+  const rooms = [room("stair", stairX, 0, sw, sd, "Stair head room"), room("terrace", 0, 0, W, D, "Open terrace")];
   return { level, label: "Terrace", use: "terrace", rooms, doors: [] };
 }
 
@@ -344,7 +347,7 @@ function homeFloors(W: number, D: number, prog: Program, style: Style): Floor[] 
 
 /** Bedrooms one flat can hold in a strip of width w and depth D (rooms at least 2.4 m wide). */
 export function flatBhk(w: number, D: number, want: number): 1 | 2 | 3 | 4 {
-  const max = D < 12.5 ? (w >= 6.3 ? 2 : 1) : w >= 6.8 ? 3 : w >= 6.3 ? 2 : 1;
+  const max = D < 12.5 ? (w >= RAIL_W ? 2 : 1) : w >= 6.8 ? 3 : w >= 6.3 ? 2 : 1;
   return Math.max(1, Math.min(want, max)) as 1 | 2 | 3 | 4;
 }
 
@@ -382,11 +385,76 @@ function compactUnit(W: number, D: number, bhk: number, stair: boolean, mirror: 
     if (bd - 2.4 >= 1) put("utility", bw, y + 2.4, tW, bd - 2.4, "Wash");
     put("bedroom", bw + tW, y, bw, bd, "Bedroom 2");
   } else {
-    put("bedroom", 0, y, W - tW - 2.4, bd, "Bedroom 1");
-    put("toilet", W - tW - 2.4, y, tW, Math.min(bd, 2.4), "Toilet");
-    put("utility", W - 2.4, y, 2.4, bd, "Study / store");
+    const study = W - tW - 2.4 >= 2.6 ? 2.4 : 0; // a study only where the bedroom keeps 2.6 m
+    put("bedroom", 0, y, W - tW - study, bd, "Bedroom 1");
+    put("toilet", W - tW - study, y, tW, Math.min(bd, 2.4), "Toilet");
+    if (bd - 2.4 >= 1) put("utility", W - tW - study, y + 2.4, tW, bd - 2.4, "Wash");
+    if (study) put("utility", W - study, y, study, bd, "Study / store");
   }
   return rooms;
+}
+
+/** Narrow footprints use the single-file "rail" layout below this width (two rooms side by side would be under 2.4 m). */
+export const RAIL_W = 7.0;
+
+/**
+ * Narrow footprints: rooms in single file, like a row house. Front: a straight stair along one
+ * side wall and the living room beside it; then kitchen, passage and toilet (kitchen and toilet
+ * each on an outer side wall); then bedrooms one behind the other, a side passage reaching the
+ * rear ones. Returns the rooms and how many bedrooms fitted.
+ */
+function railUnit(W: number, D: number, bhk: number, stair: boolean, mirror: boolean): { rooms: Room[]; beds: number } {
+  const rooms: Room[] = [];
+  const put = (kind: RoomKind, x: number, y: number, rw: number, rd: number, name?: string) => {
+    if (rw < 0.6 || rd < 0.6) return;
+    rooms.push(room(kind, mirror ? W - x - rw : x, y, rw, rd, name));
+  };
+  const sW = stair ? 1.05 : 0; // straight flight, 1.05 m clear
+  const sL = clamp(D * 0.3, 4.2, 4.8); // one straight flight for a 3 m storey needs ~4.2 m
+  if (stair) put("stair", 0, 0, sW, sL, "Stair");
+  put("living", sW, 0, W - sW, sL, "Living + dining");
+  const mid = 2.6;
+  const tW = 1.5;
+  const pW = W - tW - 1.0 >= 1.8 ? 1.0 : 0; // keep the kitchen at least 1.8 m wide
+  const kW = W - pW - tW;
+  put("kitchen", 0, sL, kW, mid, "Kitchen");
+  if (pW) put("passage", kW, sL, pW, mid, "Passage");
+  put("toilet", W - tW, sL, tW, mid, "Toilet");
+  const left = D - sL - mid;
+  const beds = Math.max(1, Math.min(bhk, Math.floor(left / 3.0)));
+  const bd = left / beds;
+  let y = sL + mid;
+  for (let k = 0; k < beds; k++) {
+    const last = k === beds - 1;
+    // Every bedroom but the last gives up a 1 m strip on the passage side, so the next one is reached without walking through it.
+    if (!last && pW) {
+      put("bedroom", 0, y, W - pW, bd, `Bedroom ${k + 1}`);
+      put("passage", W - pW, y, pW, bd, "Passage");
+    } else put("bedroom", 0, y, W, bd, `Bedroom ${k + 1}`);
+    y += bd;
+  }
+  return { rooms, beds };
+}
+
+function railPlans(w: number, d: number, prog: Program, pre: string[]): Plan[] {
+  return [false, true].map((mirror, i) => {
+    const floors: Floor[] = [];
+    const start = prog.stilt ? 1 : 0;
+    if (prog.stilt) floors.push(parkingFloor(w, d, "Stilt parking", 0, false));
+    const stair = prog.storeys > 1 || prog.stairHead;
+    let beds = prog.bhk;
+    for (let k = 0; k < prog.storeys; k++) {
+      const u = railUnit(w, d, prog.bhk, stair, mirror);
+      beds = u.beds as typeof beds;
+      floors.push({ level: start + k, label: floorLabel(start + k, prog.stilt), use: "home", rooms: u.rooms, doors: autoDoors(u.rooms, w) });
+    }
+    const sh = floors.find((f) => f.use === "home")?.rooms.find((r) => r.kind === "stair");
+    if (prog.stairHead) floors.push(terraceFloor(w, d, start + prog.storeys, sh?.x ?? 0, sh?.w ?? 1.05, sh?.d ?? 4.2));
+    const notes = [...pre];
+    if (beds < prog.bhk) notes.push(`A ${w.toFixed(1)} × ${d.toFixed(1)} m footprint fits ${beds} bedroom${beds > 1 ? "s" : ""} per floor in single file (bedrooms at least 2.4 m wide, 3 m deep). For ${prog.bhk}BHK, add a floor or reduce an open space where the rules allow.`);
+    const side = i ? "right" : "left";
+    return { id: `suggest-rail-${i}`, name: `Option ${i ? "B" : "A"} · Row house, stair on the ${side}`, summary: "Rooms in single file for a narrow plot: living at the front, kitchen and toilet next, bedrooms at the back.", source: "suggested" as const, w, d, floors, notes };
+  });
 }
 
 export function suggestPlans(W: number, D: number, prog0: Program): Plan[] {
@@ -397,17 +465,22 @@ export function suggestPlans(W: number, D: number, prog0: Program): Plan[] {
   const tooNarrow = prog0.unitsPerFloor === 2 && (w - STAIR_W) / 2 < 4.6;
   const prog: Program = tooNarrow ? { ...prog0, unitsPerFloor: 1 } : prog0;
   const narrowNote = tooNarrow ? [`Two flats per floor need a footprint at least ${(STAIR_W + 9.2).toFixed(1)} m wide; this one is ${w.toFixed(1)} m, so each floor is one home. Add floors for more homes.`] : [];
+  if (prog.unitsPerFloor === 1 && (w < RAIL_W || (w < 7.5 && prog.bhk >= 3))) return railPlans(w, d, prog, narrowNote);
   if (d < 12.5 && prog.unitsPerFloor === 1) {
+    const fit = flatBhk(w, d, prog.bhk);
+    const fitNote = fit < prog.bhk ? [`A ${w.toFixed(1)} m wide footprint fits ${fit} bedroom per floor (bedrooms must be at least 2.4 m wide). For ${prog.bhk}BHK, add a floor or reduce the side open space where the rules allow.`] : [];
     return [false, true].map((mirror, i) => {
       const floors: Floor[] = [];
       const start = prog.stilt ? 1 : 0;
       if (prog.stilt) floors.push(parkingFloor(w, d, "Stilt parking", 0, false));
       for (let k = 0; k < prog.storeys; k++) {
-        const rooms = compactUnit(w, d, prog.bhk, prog.storeys > 1 || prog.stairHead, mirror);
+        const stair = prog.storeys > 1 || prog.stairHead;
+        const rooms = compactUnit(w, d, fit, stair, mirror);
         floors.push({ level: start + k, label: floorLabel(start + k, prog.stilt), use: "home", rooms, doors: autoDoors(rooms, w) });
       }
       if (prog.stairHead) floors.push(terraceFloor(w, d, start + prog.storeys, mirror ? w - STAIR_W : 0));
-      return { id: `suggest-compact-${i}`, name: i ? "Option B · Compact, stair on the right" : "Option A · Compact, stair on the left", summary: "Two rows for a short footprint: living, kitchen and stair at the front; bedrooms at the back.", source: "suggested" as const, w, d, floors, notes: narrowNote };
+      const side = i ? "right" : "left";
+      return { id: `suggest-compact-${i}`, name: `Option ${i ? "B" : "A"} · Compact, stair on the ${side}`, summary: "Two rows for a short footprint: living, kitchen and stair at the front; bedrooms at the back.", source: "suggested" as const, w, d, floors, notes: [...narrowNote, ...fitNote] };
     });
   }
   const opts: { style: Style; name: string; summary: string }[] = [

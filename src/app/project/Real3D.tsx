@@ -12,6 +12,25 @@ import type { LatLng } from "@/lib/site/geo";
  * away, the proposed building stands in their place as warm glass, and the plot
  * boundary is drawn on the ground. The camera orbits slowly.
  */
+const groundCache = new Map<string, number>();
+/** Ground height above sea level, from Open-Meteo's free elevation service (no key). */
+async function groundAt(c: LatLng): Promise<number> {
+  const k = `${c.lat.toFixed(4)},${c.lng.toFixed(4)}`;
+  if (groundCache.has(k)) return groundCache.get(k)!;
+  try {
+    const r = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${c.lat.toFixed(5)}&longitude=${c.lng.toFixed(5)}`);
+    const j = (await r.json()) as { elevation?: number[] };
+    const e = j.elevation?.[0];
+    if (typeof e === "number" && Number.isFinite(e)) {
+      groundCache.set(k, e);
+      return e;
+    }
+  } catch {
+    /* offline: fall back to sea level */
+  }
+  return 0;
+}
+
 export function Real3D({ plot, building, heightM, bearing, label }: { plot: LatLng[]; building: LatLng[]; heightM: number; bearing: number; label: string }) {
   const host = useRef<HTMLDivElement>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -27,7 +46,12 @@ export function Real3D({ plot, building, heightM, bearing, label }: { plot: LatL
         const lib = (await google.maps.importLibrary("maps3d")) as google.maps.Maps3DLibrary;
         if (dead || !host.current) return;
         const c = { lat: plot.reduce((s, p) => s + p.lat, 0) / plot.length, lng: plot.reduce((s, p) => s + p.lng, 0) / plot.length };
-        const m = new lib.Map3DElement({ center: { ...c, altitude: 0 }, range: 95, tilt: 64, heading: (bearing + 200) % 360, defaultUIHidden: true, mode: "SATELLITE" as google.maps.maps3d.MapModeString });
+        // the camera looks at an absolute altitude: aim at the real ground (Indore is ~550 m up; at 0 the camera sits underground)
+        const ground = await groundAt(c);
+        if (dead || !host.current) return;
+        // Open-Meteo gives height above sea level; Google's 3D tiles sit about 28 m higher here (a datum offset,
+        // measured on the Indore sample), so the camera aims at the real rooftops instead of under the street.
+        const m = new lib.Map3DElement({ center: { ...c, altitude: ground + 28 }, range: 160, tilt: 62, heading: (bearing + 200) % 360, defaultUIHidden: true, mode: "SATELLITE" as google.maps.maps3d.MapModeString });
         m.style.width = "100%";
         m.style.height = "100%";
         map = m;

@@ -21,9 +21,15 @@ export const PRICES: Record<string, [number, number]> = {
   "gemini-2.5-flash": [0.3, 2.5],
   "gemini-2.5-flash-lite": [0.1, 0.4],
   "gemini-3.1-flash-lite": [0.25, 1.5],
+  // Gemini 2.5 Flash Image: $30 / 1M output tokens, 1,290 tokens a picture → about $0.039 each.
+  // Only on an explicit "Show me" tap in Ask Prach; capped and cached (api/ai/visualize).
+  "gemini-2.5-flash-image": [0.3, 30],
   // Speech, priced per million units: Chirp 3 HD voice per character ($30 / 1M chars),
   // Chirp 3 speech-to-text per second (~$0.016 / minute = $266.67 / 1M seconds).
   "chirp3-hd": [30, 0],
+  // Gemini 2.5 Flash TTS through Cloud Text-to-Speech: $10 / 1M audio tokens at ~25 tokens a second,
+  // ~15 characters a second spoken → about $17 per million characters.
+  "gemini-tts": [17, 0],
   "chirp3-stt": [266.67, 0],
   // Google Maps Platform, list prices per 1,000 requests expressed per 1M (one request = 1 unit).
   "maps-static": [2000, 0],

@@ -137,3 +137,21 @@ describe("plan editing", () => {
     expect(back!.rooms.length).toBe(g.rooms.length);
   });
 });
+
+describe("keepOffRoad", () => {
+  it("slides a frame that crosses the road edge straight back, without changing its size", async () => {
+    const { keepOffRoad } = await import("./project");
+    const { frameFromRect, measureFrame } = await import("./frame");
+    const { local } = await import("../site/geo");
+    const pin = { lat: 22.75, lng: 75.89 };
+    const edge = { at: local(pin, 30, 0, 2), bearing: 30 }; // road edge 2 m in front of the pin
+    const c = frameFromRect(pin, 30, 9, 15); // front edge 7.5 m in front: 5.5 m onto the road
+    const out = keepOffRoad(c, edge);
+    const a = measureFrame(c), b = measureFrame(out);
+    expect(b.widthM).toBeCloseTo(a.widthM, 2);
+    expect(b.depthM).toBeCloseTo(a.depthM, 2);
+    // the front edge now sits on the road edge: re-running moves nothing
+    expect(keepOffRoad(out, edge)).toEqual(out);
+    expect(keepOffRoad(c, null)).toBe(c);
+  });
+});

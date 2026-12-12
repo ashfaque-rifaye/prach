@@ -18,8 +18,25 @@ export interface Session {
   name: string;
   phone: string;
   org: string;
-  city: "Indore" | "Chennai";
+  city: string;
   at: number;
+  /** false until a new user finishes onboarding */
+  onboarded?: boolean;
+  profile?: Profile;
+}
+
+/** What a new user tells Prach in onboarding; it shapes their dashboard and the guide. */
+export interface Profile {
+  email?: string;
+  as?: "owner" | "architect" | "builder";
+  building?: "home" | "rent" | "flats" | "extension";
+  city?: string;
+  floors?: number;
+  household?: string;
+  hasPlot?: "yes" | "buying" | "exploring";
+  guide?: "voice" | "chat" | "quiet";
+  zone?: string;
+  employeeId?: string;
 }
 
 export interface RoleInfo {
@@ -67,15 +84,82 @@ export function getSession(): Session | null {
   return cache;
 }
 
-export function signIn(role: Role, phone: string, name?: string): Session {
-  const base = DEMO_USERS[role];
-  const s: Session = { ...base, name: name?.trim() || base.name, phone, at: Date.now() };
+// ── accounts (demo: kept in this browser; in service, the state's identity provider) ──
+const ACCOUNTS = "prach-accounts-v1";
+const DEMO_PHONES: Record<string, Role> = { "9826012345": "applicant", "9425000007": "officer" };
+
+function readAccounts(): Record<string, Session> {
+  try {
+    return JSON.parse(localStorage.getItem(ACCOUNTS) || "{}") as Record<string, Session>;
+  } catch {
+    return {};
+  }
+}
+function writeAccounts(a: Record<string, Session>) {
+  try {
+    localStorage.setItem(ACCOUNTS, JSON.stringify(a));
+  } catch {}
+}
+const digits = (p: string) => p.replace(/\D/g, "").slice(-10);
+
+/** The account registered to this mobile number, if any (the two demo people always exist). */
+export function findAccount(phone: string): Session | null {
+  const d = digits(phone);
+  const a = readAccounts()[d];
+  if (a) return a;
+  const r = DEMO_PHONES[d];
+  return r ? { ...DEMO_USERS[r], phone: d, at: Date.now(), onboarded: true } : null;
+}
+
+function setSession(s: Session) {
   try {
     localStorage.setItem(KEY, JSON.stringify(s));
   } catch {}
   cacheRaw = undefined;
   window.dispatchEvent(new Event(EVT));
+}
+
+export function signIn(role: Role, phone: string, name?: string): Session {
+  const found = findAccount(phone);
+  const base = found && found.role === role ? found : { ...DEMO_USERS[role], onboarded: true };
+  const s: Session = { ...base, name: name?.trim() || base.name, phone: digits(phone), at: Date.now() };
+  setSession(s);
   return s;
+}
+
+/** Create a new account and sign in; onboarding follows. */
+export function signUp(role: Role, phone: string, name: string, extra: Partial<Session> = {}): Session {
+  const d = digits(phone);
+  const s: Session = {
+    id: `${role === "officer" ? "o" : "u"}-${d}`,
+    role,
+    name: name.trim(),
+    phone: d,
+    org: role === "officer" ? "Building Officer" : "Owner",
+    city: "Indore",
+    at: Date.now(),
+    onboarded: false,
+    profile: {},
+    ...extra,
+  };
+  const all = readAccounts();
+  all[d] = s;
+  writeAccounts(all);
+  setSession(s);
+  return s;
+}
+
+/** Save onboarding answers (and anything else about the person) to the account and session. */
+export function updateProfile(patch: Partial<Session> & { profile?: Profile }) {
+  const s = getSession();
+  if (!s) return;
+  const next: Session = { ...s, ...patch, profile: { ...s.profile, ...patch.profile } };
+  if (!DEMO_PHONES[s.phone]) {
+    const all = readAccounts();
+    all[s.phone] = next;
+    writeAccounts(all);
+  }
+  setSession(next);
 }
 
 export function signOut() {

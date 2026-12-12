@@ -13,7 +13,7 @@ import { parseOverpass, readSite, type OsmData } from "@/lib/site/osm";
 import type { LatLng } from "@/lib/site/geo";
 import { measureFrame, uvToLatLng, type PlotFrame } from "@/lib/project/frame";
 import { PLACES, type Place } from "@/lib/project/places";
-import { derive, initialProject, programToProposal, refreshPlans, type ProjectState } from "@/lib/project/project";
+import { derive, editFloor, initialProject, keepOffRoad, programToProposal, refreshPlans, type ProjectState } from "@/lib/project/project";
 import { regionOf, setbacksForPlan } from "@/lib/project/rules";
 import { track } from "@/lib/analytics/track";
 import type { Floor, Room } from "@/lib/project/plan";
@@ -26,6 +26,7 @@ import { TwinPanel, TwinToolbar, RoomHover } from "./panels/twin";
 import { RulesPanel, rulePins } from "./panels/rules";
 import { ApprovalBoard, ApprovalPanel, AsBuiltLink } from "./panels/approval";
 import { Guide, type AgentAction } from "./Guide";
+import { VastuCard } from "./VastuCard";
 
 export type StepId = "pin" | "frame" | "site" | "plan" | "twin" | "rules" | "submit";
 
@@ -34,7 +35,7 @@ export const STEPS: { id: StepId; n: number; title: string; short: string; icon:
   { id: "frame", n: 2, title: "Frame the plot", short: "Frame", icon: "frame", desc: "Draw the boundary; area and side lengths update live.", tour: "Frame the plot on the photo. Side lengths and area in sq ft, grounds and cents update as the corners move; the customer confirms." },
   { id: "site", n: 3, title: "Read 100 m around", short: "Site", icon: "site", desc: "Streets, neighbours and what the rules allow here.", tour: "Prach reads the real street from OpenStreetMap and shows, as a green box, exactly how much the rules let you build here." },
   { id: "plan", n: 4, title: "Plan the building", short: "Plan", icon: "plan", desc: "Pick a generated layout, edit walls, or upload your own.", tour: "Floor plans that fit the plot, drawn to the rules. Edit walls right here, or bring your architect's PDF, photo or CAD file." },
-  { id: "twin", n: 5, title: "3D twin", short: "3D", icon: "twin", desc: "Roof-off model on its street: hover, walk in, play 4D.", tour: "The roof lifts off: every room on its real street. Hover a room, walk in, play the build month by month, export to Autodesk or Blender." },
+  { id: "twin", n: 5, title: "3D twin", short: "3D", icon: "twin", desc: "Roof-off model on its street: walk in, and see the view from home at any hour.", tour: "The roof lifts off: every room on its real street. Hover a room, walk in, look out of a window or from the terrace, and play a day at home from sunrise to night." },
   { id: "rules", n: 6, title: "Rule check", short: "Rules", icon: "rules", desc: "What you can, cannot, and should do instead.", tour: "Every rule checked and pinned on the model: you can, you cannot, and do this instead, with one-click fixes." },
   { id: "submit", n: 7, title: "Submit for approval", short: "Approval", icon: "submit", desc: "The right office, its form, documents, fees and tracking.", tour: "Prach picks the right office and route, fills its form, lists documents and fees, and tracks the file while the officer reviews it on their desk." },
 ];
@@ -68,7 +69,10 @@ export interface ViewState {
   hour: number;
   progress: number | null;
   cutaway: number;
-  layer: "clay" | "heights" | "figure" | "real";
+  layer: "photo" | "clay" | "heights" | "figure" | "real";
+  /** Look of the street in the 3D step: the real street (traffic, shops, satellite ground) or a clean clay model. */
+  look?: "real" | "clay";
+  vastu?: boolean;
   existing: boolean;
 }
 
@@ -83,7 +87,7 @@ export default function Project() {
   const [hover, setHover] = useState<HoverInfo | null>(null);
   const [picked, setPicked] = useState<{ room: Room; floor: Floor } | null>(null);
   const [progressText, setProgressText] = useState("");
-  const [view, setView] = useState<ViewState>({ focus: "all", labels: typeof window === "undefined" || window.innerWidth >= 640, hour: 15, progress: null, cutaway: 1, layer: "clay", existing: true });
+  const [view, setView] = useState<ViewState>({ focus: "all", labels: typeof window === "undefined" || window.innerWidth >= 640, hour: 15, progress: null, cutaway: 1, layer: "photo", existing: true });
   const twin = useRef<TwinHandle>(null);
   const [coach, setCoach] = useState<number | null>(null);
 
@@ -160,10 +164,20 @@ export default function Project() {
     linked.current = true;
     const q = new URLSearchParams(window.location.search);
     const place = PLACES.find((p) => p.id === q.get("place"));
-    if (!place) return;
     const alias: Record<string, StepId> = { "3d": "twin", approval: "submit" };
     const want = q.get("step") ?? "frame";
     const stepId = (alias[want] ?? (STEPS.some((x) => x.id === want) ? want : "frame")) as StepId;
+    // /project?step=3d (from the dashboard) opens the saved project at that step.
+    if (!place) {
+      if (state && q.get("step")) {
+        const home = derive(state).plan.floors.find((f) => f.use === "home")?.level ?? 0;
+        window.setTimeout(() => {
+          setStep(stepId);
+          if (stepId === "twin") setView((v) => ({ ...v, focus: home }));
+        }, 0);
+      }
+      return;
+    }
     // Reuse the saved project only if it is this sample at its current pin (samples get re-surveyed).
     if (state?.placeId === place.id && state.pin.lat === place.at.lat && state.pin.lng === place.at.lng) {
       const home = derive(state).plan.floors.find((f) => f.use === "home")?.level ?? 0;
@@ -179,6 +193,12 @@ export default function Project() {
   const d = useMemo(() => (state ? derive(state) : null), [state]);
 
   const update = useCallback((fn: (s: ProjectState) => ProjectState) => setState((s) => (s ? fn(s) : s)), []);
+
+  // The site overview circles the plot; leaving the step stops it (the 3D scene is shared across steps).
+  useEffect(() => {
+    if (step !== "site") twin.current?.spin360(null);
+    else window.setTimeout(() => twin.current?.spin360("orbit", { loop: true, dur: 36 }), 700);
+  }, [step]);
 
   const origin = useMemo(() => {
     if (!state || !d) return { u: 0, v: 0 };
@@ -246,6 +266,12 @@ export default function Project() {
       for (const a of acts) {
         if (a.type === "go" && typeof a.step === "string") go(a.step as StepId);
         if (a.type === "guide") setCoach(0);
+        if (a.type === "roomDone" && typeof a.level === "number" && a.floor) {
+          const prevFloor = d?.plan.floors.find((f) => f.level === a.level);
+          if (prevFloor) window.dispatchEvent(new CustomEvent("prach-plan-undo-point", { detail: prevFloor }));
+          update((s) => editFloor(s, a.level as number, a.floor as Floor));
+          if (canvasKind !== "plan" && canvasKind !== "twin") go("plan");
+        }
         if (a.type === "brief")
           update((s) => {
             const cur = s.plans.find((p) => p.id === s.planId);
@@ -288,8 +314,9 @@ export default function Project() {
   const next = () => idx < STEPS.length - 1 && go(STEPS[idx + 1].id);
   const prev = () => idx > 0 && go(STEPS[idx - 1].id);
 
-  const setCorners = (c: PlotFrame["corners"]) =>
+  const setCorners = (raw: PlotFrame["corners"]) =>
     update((s) => {
+      const c = keepOffRoad(raw, s.roadEdge);
       const m = measureFrame(c);
       const proposal = { ...s.proposal, plotWidthM: +m.widthM.toFixed(2), plotDepthM: +m.depthM.toFixed(2) };
       return refreshPlans({ ...s, corners: c, confirmed: false, proposal });
@@ -328,55 +355,102 @@ export default function Project() {
 
   return (
     <div className="proj fixed inset-0 z-40 flex flex-col overflow-hidden">
-      {/* top bar */}
-      <header className="flex h-14 shrink-0 items-center gap-3 px-3 sm:px-5">
-        <Link href="/" className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
-          <Logo size={32} />
-          <span className="hidden sm:inline">Prach</span>
+      {/* top bar: a floating glass bar with a progress rail */}
+      <header className="relative z-10 flex h-[68px] shrink-0 items-center gap-3 px-3 sm:px-5">
+        <Link href="/" className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight">
+          <Logo size={34} />
+          <span className="hidden leading-tight sm:block">
+            Prach
+            <span className="block max-w-[150px] truncate text-[10.5px] font-normal text-[var(--p-muted)]">{state ? PLACES.find((p) => p.id === state.placeId)?.area ?? "Your address" : "New project"}</span>
+          </span>
         </Link>
-        <nav data-coach="steps" className="no-scrollbar mx-auto flex min-w-0 items-center gap-1 overflow-x-auto rounded-full bg-[var(--p-sunk)] p-1">
+        <nav data-coach="steps" aria-label="Steps" className="journey no-scrollbar relative mx-auto flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-[22px] p-1.5">
+          {/* the track under the steps, filled up to the current one, with a light running along it */}
+          <span aria-hidden className="pointer-events-none absolute inset-x-6 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-white/10">
+            <motion.span className="absolute inset-y-0 left-0 overflow-hidden rounded-full bg-gradient-to-r from-[#ffb36b] via-[#ff7a3d] to-[#ff5c8a]" initial={false} animate={{ width: `${(idx / (STEPS.length - 1)) * 100}%` }} transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}>
+              <span className="journey-shine absolute inset-y-0 w-16" />
+            </motion.span>
+          </span>
           {STEPS.map((s, i) => {
             const on = s.id === step;
             const done = i < idx;
+            const off = !state && s.id !== "pin";
             return (
-              <button key={s.id} onClick={() => go(s.id)} disabled={!state && s.id !== "pin"} className={`relative flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium transition disabled:opacity-40 ${on ? "text-[#fbf8f2]" : done ? "text-[var(--p-ink)]" : "text-[var(--p-muted)] hover:text-[var(--p-ink)]"}`}>
-                {on && <motion.span layoutId="step-pill" className="absolute inset-0 rounded-full bg-[var(--p-ink)]" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
-                <span className="relative font-mono text-[10.5px] opacity-70">{s.n}</span>
-                <Icon3D name={s.icon} size={22} className={`relative -my-1 transition ${on ? "drop-shadow-[0_1px_0_rgba(255,255,255,.35)]" : !done ? "opacity-80 saturate-[.85]" : ""}`} />
-                <span className="relative hidden md:inline">{s.short}</span>
+              <button
+                key={s.id}
+                onClick={() => go(s.id)}
+                disabled={off}
+                title={`${s.n} · ${s.title}`}
+                aria-current={on ? "step" : undefined}
+                className={`group relative flex h-11 shrink-0 items-center gap-2 rounded-[16px] px-2 transition disabled:cursor-not-allowed ${on ? "pr-3.5" : "hover:bg-white/[.06]"}`}
+              >
+                {on && (
+                  <motion.span layoutId="journey-pill" className="journey-pill absolute inset-0 rounded-[16px]" transition={{ type: "spring", stiffness: 380, damping: 32 }} />
+                )}
+                <span className={`relative grid size-8 place-items-center rounded-[11px] transition ${on ? "bg-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,.35)]" : done ? "bg-white/[.08]" : "bg-white/[.04]"}`}>
+                  <Icon3D name={s.icon} size={on ? 26 : 22} className={`transition ${done || on ? "" : "opacity-40 grayscale"}`} />
+                  {done && (
+                    <span className="absolute -bottom-1 -right-1 grid size-[15px] place-items-center rounded-full bg-[#3ccf7a] text-white shadow-[0_0_0_2px_#211913]">
+                      <svg viewBox="0 0 16 16" className="size-2.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg>
+                    </span>
+                  )}
+                </span>
+                <span className={`relative hidden whitespace-nowrap text-left leading-none md:block ${on ? "" : "max-lg:hidden"}`}>
+                  {on && <span className="mb-1 block font-mono text-[9.5px] uppercase tracking-[0.16em] text-white/70">Step {s.n} of 7</span>}
+                  <span className={`block font-medium ${on ? "text-[13.5px] text-white" : done ? "text-[12px] text-white/75" : "text-[12px] text-white/35"}`}>{s.short}</span>
+                </span>
               </button>
             );
           })}
+          {/* how far along: a small ring */}
+          <span className="relative ml-1 hidden shrink-0 items-center gap-1.5 rounded-[14px] bg-white/[.06] py-1.5 pl-1.5 pr-2.5 xl:flex" title="How far this project is towards a permit">
+            <svg viewBox="0 0 36 36" className="size-7 -rotate-90">
+              <circle cx="18" cy="18" r="15" fill="none" stroke="rgba(255,255,255,.12)" strokeWidth="4" />
+              <motion.circle cx="18" cy="18" r="15" fill="none" stroke="url(#jg)" strokeWidth="4" strokeLinecap="round" strokeDasharray={94.2} initial={false} animate={{ strokeDashoffset: 94.2 * (1 - (idx + 1) / STEPS.length) }} transition={{ duration: 0.7 }} />
+              <defs>
+                <linearGradient id="jg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffb36b" /><stop offset="1" stopColor="#ff5c8a" /></linearGradient>
+              </defs>
+            </svg>
+            <span className="font-mono text-[11px] leading-tight text-white/80">
+              {Math.round(((idx + 1) / STEPS.length) * 100)}%<span className="block text-[9px] text-white/45">to permit</span>
+            </span>
+          </span>
         </nav>
-        <div className="hidden items-center gap-2 lg:flex">
+        <div className="hidden items-center gap-1.5 lg:flex">
           {state && (
-            <button onClick={() => window.dispatchEvent(new Event("prach-ask"))} className="p-btn p-btn-primary h-9 text-[12.5px]">
-              <Icon3D name="ask" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">Ask Prach</span>
+            <button onClick={() => window.dispatchEvent(new Event("prach-ask"))} className="group relative flex h-10 items-center gap-2 rounded-full bg-[linear-gradient(135deg,#e8743b,#c4512a)] py-1 pl-1 pr-4 text-[12.5px] font-medium text-white shadow-[0_8px_22px_-8px_rgba(232,116,59,.8)]" title="Ask Prach: talk or type, in English, Hindi or Tamil">
+              <span className="relative grid size-8 place-items-center rounded-full bg-white/20">
+                <span className="absolute inset-0 animate-ping rounded-full bg-white/25 [animation-duration:2.4s]" />
+                <Icon3D name="ask" size={22} className="relative" />
+              </span>
+              <span className="hidden xl:inline">Ask Prach</span>
             </button>
           )}
-          <button onClick={startTour} className="p-btn h-9 text-[12.5px]">
-            <Icon3D name="tour" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">Guide</span>
-          </button>
-          <Link href="/projects" className="p-btn h-9 text-[12.5px]">
-            <Icon3D name="plan" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">My projects</span>
-          </Link>
-          <Link href="/studio" className="p-btn h-9 text-[12.5px]">
-            <Icon3D name="city" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">City 3D</span>
-          </Link>
-          {state && (
-            <button
-              onClick={() => {
-                localStorage.removeItem(projectKey());
-                setState(null);
-                setOsm(null);
-                setStep("pin");
-              }}
-              className="p-btn h-9 text-[12.5px]"
-              title="Start a new project"
-            >
-              <Icon3D name="new" size={22} className="-my-1 -ml-1" /> <span className="hidden xl:inline">New</span>
+          <div className="ml-1 flex items-center rounded-full border border-white/60 bg-white/55 p-1 backdrop-blur-xl">
+            <button onClick={startTour} className="grid size-8 place-items-center rounded-full hover:bg-white" title="Guide: a short tour of this step">
+              <Icon3D name="tour" size={22} />
             </button>
-          )}
+            <Link href="/projects" className="grid size-8 place-items-center rounded-full hover:bg-white" title="My projects">
+              <Icon3D name="plan" size={22} />
+            </Link>
+            <Link href="/studio" className="grid size-8 place-items-center rounded-full hover:bg-white" title="City 3D">
+              <Icon3D name="city" size={22} />
+            </Link>
+            {state && (
+              <button
+                onClick={() => {
+                  localStorage.removeItem(projectKey());
+                  setState(null);
+                  setOsm(null);
+                  setStep("pin");
+                }}
+                className="grid size-8 place-items-center rounded-full hover:bg-white"
+                title="Start a new project"
+              >
+                <Icon3D name="new" size={22} />
+              </button>
+            )}
+          </div>
         </div>
         <UserChip compact />
       </header>
@@ -424,8 +498,8 @@ export default function Project() {
                 hour={view.hour}
                 progress={step === "twin" ? view.progress : null}
                 cutaway={view.cutaway}
-                layer={step === "site" && view.layer !== "real" ? view.layer : "clay"}
-                initialView={step === "site" ? "context" : step === "twin" ? "fly" : "aerial"}
+                layer={step === "site" ? (view.layer !== "real" ? view.layer : "clay") : (step === "twin" || step === "rules") && (view.look ?? "real") === "real" ? "photo" : "clay"}
+                initialView={step === "site" ? "orbit" : step === "twin" ? "fly" : "aerial"}
                 onHover={setHover}
                 onPick={(h) => {
                   setPicked(h);
@@ -436,6 +510,13 @@ export default function Project() {
           )}
           {canvasKind === "twin" && state && d && !(step === "site" && view.layer === "real") && (
             <>
+              <AnimatePresence>
+                {(step === "twin" || step === "site" || step === "plan") && view.vastu && (
+                  <div className="absolute right-3 top-14 z-20">
+                    <VastuCard plan={d.plan} bearing={d.measure.bearing} onClose={() => setView((v) => ({ ...v, vastu: false }))} onFix={() => window.dispatchEvent(new CustomEvent("prach-ask-text", { detail: "Make the plan Vastu friendly" }))} />
+                  </div>
+                )}
+              </AnimatePresence>
               {step !== "site" && <TwinToolbar state={state} d={d} view={view} setView={setView} twin={twin} progressText={progressText} />}
               {hover && step !== "site" && <RoomHover hover={hover} d={d} />}
               {!osm && (

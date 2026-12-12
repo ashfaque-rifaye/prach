@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Box, Camera, Download, Eye, Footprints, Hammer, ImageIcon, Pause, Play, Plane, Sun, Tag, Wrench, X } from "lucide-react";
+import { Box, Camera, Compass, Download, Eye, Footprints, ImageIcon, Pause, Play, Plane, Rotate3d, ScanEye, Sun, Sunrise, Tag, Wrench, X } from "lucide-react";
 import type { Floor, Room } from "@/lib/project/plan";
 import { fixRoom, type Derived, type ProjectState } from "@/lib/project/project";
 import { More, Pill, Section, Seg, Stat, StatusDot, sqft } from "../kit";
@@ -33,19 +33,28 @@ export function TwinToolbar({ state, d, view, setView, twin, progressText }: { s
   useEffect(() => {
     if (!playing) return;
     timer.current = window.setInterval(() => {
+      // A day at home: sunrise to street lights in about eight seconds.
       setView((v) => {
-        const p = (v.progress ?? 0) + 0.08;
-        if (p >= total) {
+        const h = (v.hour >= 19.9 ? 6.5 : v.hour) + 0.1;
+        if (h >= 20) {
           setPlaying(false);
-          return { ...v, progress: null };
+          return { ...v, hour: 20 };
         }
-        return { ...v, progress: p };
+        return { ...v, hour: h };
       });
     }, 60);
     return () => {
       if (timer.current) window.clearInterval(timer.current);
     };
-  }, [playing, total, setView]);
+  }, [playing, setView]);
+  const [look, setLook] = useState<"front" | "rear" | "terrace" | null>(null);
+  const goLook = (n: typeof look) => {
+    setLook(n);
+    if (n) setView((v) => ({ ...v, focus: "all", progress: null }));
+    window.setTimeout(() => twin.current?.outlook(n), 30);
+  };
+  const h = view.hour;
+  const moment = h < 7.2 ? "Sunrise" : h < 10.5 ? "Morning sun" : h < 13.5 ? "Midday" : h < 16.5 ? "Afternoon" : h < 18 ? "Sunset" : "Evening lights";
 
   const floors = d.plan.floors;
   return (
@@ -61,6 +70,19 @@ export function TwinToolbar({ state, d, view, setView, twin, progressText }: { s
         <button onClick={() => setView((v) => ({ ...v, focus: "all" }))} className={`h-8 shrink-0 rounded-xl px-3 text-left text-[12px] font-medium ${view.focus === "all" ? "bg-[var(--p-ink)] text-white" : "hover:bg-[var(--p-sunk)]"}`}>
           Whole building
         </button>
+        <p className="hidden px-2 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-[.12em] text-[var(--p-muted)] lg:block">Street</p>
+        <div className="order-first flex shrink-0 gap-1 border-r border-[var(--p-line)] pr-1 lg:order-none lg:gap-0.5 lg:border-0 lg:pr-0">
+          {(
+            [
+              ["real", "Real"],
+              ["clay", "Clay"],
+            ] as const
+          ).map(([k, l]) => (
+            <button key={k} onClick={() => setView((v) => ({ ...v, look: k }))} title={k === "real" ? "Real street: satellite ground, traffic and shops; rest the camera for a path-traced photo" : "Clean clay model"} className={`h-8 flex-1 shrink-0 rounded-xl px-3 text-[12px] font-medium ${(view.look ?? "real") === k ? "bg-[var(--p-accent)] text-white" : "hover:bg-[var(--p-sunk)]"}`}>
+              {l}
+            </button>
+          ))}
+        </div>
       </div>
       {/* views */}
       <div className="no-scrollbar absolute left-2 right-2 top-2 flex gap-1 overflow-x-auto rounded-full bg-[#fbf8f2]/92 p-1 shadow-lg backdrop-blur lg:left-auto lg:right-3 lg:top-3 lg:max-w-[calc(100%-170px)]">
@@ -71,6 +93,12 @@ export function TwinToolbar({ state, d, view, setView, twin, progressText }: { s
         ))}
         <button onClick={() => twin.current?.flyIn()} className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-[var(--p-accent)] px-3 text-[12px] font-semibold text-white">
           <Plane size={13} /> Fly in
+        </button>
+        <button onClick={() => { setLook(null); setView((v) => ({ ...v, focus: "all", progress: null })); window.setTimeout(() => twin.current?.spin360("orbit", { dur: 16 }), 30); }} title="Circle the house and its street, all the way round" className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-[var(--p-ink)] px-3 text-[12px] font-semibold text-white">
+          <Rotate3d size={13} /> 360°
+        </button>
+        <button onClick={() => setView((v) => ({ ...v, vastu: !v.vastu }))} title="Vastu check: the plan on the eight zones, turned to true north" className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[12px] font-semibold ${view.vastu ? "bg-[#2a9d8f] text-white" : "hover:bg-[var(--p-sunk)]"}`}>
+          <Compass size={13} /> Vastu
         </button>
       </div>
       {/* bottom: cutaway, sun, 4D */}
@@ -84,25 +112,36 @@ export function TwinToolbar({ state, d, view, setView, twin, progressText }: { s
         </label>
         <label className="hidden items-center gap-2 rounded-full bg-[var(--p-sunk)] px-3 py-1 text-[12px] sm:flex" title="Sun on 21 December">
           <Sun size={13} className="text-[var(--p-review)]" />
-          <input type="range" min={6.5} max={18} step={0.25} value={view.hour} onChange={(e) => setView((v) => ({ ...v, hour: +e.target.value }))} className="p-range w-24" />
+          <input type="range" min={6.5} max={20} step={0.25} value={view.hour} onChange={(e) => setView((v) => ({ ...v, hour: +e.target.value }))} className="p-range w-24" />
           <span className="w-11 font-mono">
             {Math.floor(view.hour)}:{String(Math.round((view.hour % 1) * 60)).padStart(2, "0")}
           </span>
         </label>
-        <div className="flex min-w-[200px] flex-1 items-center gap-2 rounded-full bg-[var(--p-sunk)] px-2 py-1 text-[12px]">
-          <button
-            onClick={() => {
-              if (!playing && view.progress === null) setView((v) => ({ ...v, progress: 0, focus: "all" }));
-              setPlaying((p) => !p);
-            }}
-            className="grid h-7 w-7 place-items-center rounded-full bg-[var(--p-ink)] text-white"
-            title="Play the construction sequence (4D)"
-          >
+        <div data-coach="daylife" className="flex min-w-[200px] flex-1 items-center gap-1.5 rounded-full bg-[var(--p-sunk)] px-2 py-1 text-[12px]">
+          <button onClick={() => setPlaying((p) => !p)} className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--p-ink)] text-white" title="Play a day at home">
             {playing ? <Pause size={12} /> : <Play size={12} />}
           </button>
-          <Hammer size={13} className="text-[var(--p-muted)]" />
-          <input type="range" min={0} max={total} step={0.05} value={view.progress ?? total} onChange={(e) => setView((v) => ({ ...v, focus: "all", progress: +e.target.value >= total - 0.05 ? null : +e.target.value }))} className="p-range min-w-0 flex-1" />
-          <span className="w-[104px] truncate text-[11.5px] sm:w-[150px]">{view.progress === null ? `Built · ${Math.ceil(total)} months` : `Month ${Math.floor(view.progress) + 1}: ${progressText}`}</span>
+          <span className="hidden shrink-0 font-medium sm:inline">View from home</span>
+          {(
+            [
+              ["front", "Window"],
+              ["rear", "Back"],
+              ["terrace", "Terrace"],
+            ] as const
+          ).map(([k, l]) => (
+            <button key={k} onClick={() => goLook(look === k ? null : k)} className={`h-7 shrink-0 rounded-full px-2.5 text-[11.5px] font-medium ${look === k ? "bg-[var(--p-accent)] text-white" : "bg-white/70 hover:bg-white"}`}>
+              {l}
+            </button>
+          ))}
+          {look && (
+            <button onClick={() => twin.current?.spin360("look", { dur: 14 })} title="Turn on the spot and look all the way round" className="flex h-7 shrink-0 items-center gap-1 rounded-full bg-[var(--p-ink)] px-2.5 text-[11.5px] font-medium text-white">
+              <ScanEye size={12} /> Look 360°
+            </button>
+          )}
+          <span className="ml-auto w-[112px] truncate text-right text-[11.5px]">
+            <Sunrise size={12} className="mr-1 inline text-[var(--p-review)]" />
+            {moment} · {Math.floor(h)}:{String(Math.round((h % 1) * 60)).padStart(2, "0")}
+          </span>
         </div>
       </div>
       <span className="sr-only">{state.address}</span>
@@ -194,7 +233,7 @@ export function TwinPanel({ state, d, view, setView, twin, picked, setPicked, up
           <Footprints size={16} className="mt-0.5 shrink-0 text-[var(--p-accent)]" />
           <p>
             <b>Tap any room in the 3D view</b> for its size and rule check, then walk in.
-            <span className="block text-[var(--p-muted)]">Floors on the left lift the roof off · ▶ plays the build month by month · the sun slider shows winter shadows.</span>
+            <span className="block text-[var(--p-muted)]">Floors on the left lift the roof off · View from home stands you at a window or on the terrace · ▶ plays a day, sunrise to street lights.</span>
           </p>
         </div>
       )}

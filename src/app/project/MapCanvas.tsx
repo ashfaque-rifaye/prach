@@ -4,6 +4,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { loadMaps } from "@/lib/gmaps";
+import { SHARP_CREDIT, SHARP_ID, sharpMapType } from "@/lib/sharpImagery";
+import { sharpenAround, type SharpState } from "@/lib/streetSharpen";
 import type { LatLng } from "@/lib/site/geo";
 import type { OsmData } from "@/lib/site/osm";
 
@@ -45,6 +47,15 @@ export function MapCanvas({
   const fitted = useRef("");
   const [err, setErr] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  // sharper Esri close-up by default; Google's layer one tap away
+  const [sharp, setSharp] = useState(true);
+  // the close-up around the pinned plot, sharpened by AI on this device
+  const [ai, setAi] = useState<SharpState>({ phase: "idle" });
+  const [aiNote, setAiNote] = useState(false);
+  const live = useRef({ corners, pin });
+  useEffect(() => {
+    live.current = { corners, pin };
+  });
   useEffect(() => {
     cb.current = { onPin, onCorners, mode };
   });
@@ -59,8 +70,8 @@ export function MapCanvas({
         map.current = new gm.Map(el.current, {
           center: pin ?? { lat: 22.7196, lng: 75.8577 }, // Indore
           zoom: pin ? 19 : 12,
-          // let people zoom in past the photo's native detail to place corners precisely
-          maxZoom: 23,
+          // past 21 there is no more detail in either photo, only blur
+          maxZoom: 21,
           mapTypeId: "satellite",
           tilt: 0,
           heading: 0,
@@ -71,6 +82,7 @@ export function MapCanvas({
           rotateControl: false,
           keyboardShortcuts: false,
         });
+        map.current.mapTypes.set(SHARP_ID, sharpMapType());
         map.current.addListener("click", (e: google.maps.MapMouseEvent) => {
           if (cb.current.mode === "pin" && e.latLng) cb.current.onPin({ lat: e.latLng.lat(), lng: e.latLng.lng() });
         });
@@ -82,6 +94,36 @@ export function MapCanvas({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+
+  // sharpen the street around the pin once, in the background
+  const pinKey = pin ? `${pin.lat.toFixed(5)},${pin.lng.toFixed(5)}` : "";
+  useEffect(() => {
+    if (!ready || !pin) return;
+    let on = true;
+    sharpenAround(pin.lat, pin.lng, (st) => {
+      if (!on) return;
+      setAi(st);
+      if (st.phase === "done" && !st.cached) {
+        setAiNote(true);
+        setTimeout(() => on && setAiNote(false), 4500);
+      }
+    });
+    return () => {
+      on = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, pinKey]);
+
+  // which photo
+  useEffect(() => {
+    if (!ready || !map.current) return;
+    const m = map.current;
+    m.setMapTypeId(sharp ? SHARP_ID : "satellite");
+    // keep the close-up inside what the photo can actually show
+    m.setOptions({ maxZoom: 21 });
+    if ((m.getZoom() ?? 0) > 21) m.setZoom(21);
+  }, [ready, sharp]);
 
   // pin + camera
   useEffect(() => {
@@ -252,6 +294,28 @@ export function MapCanvas({
   return (
     <div className="absolute inset-0">
       <div ref={el} className="absolute inset-0" />
+      {ready && !err && (
+        <>
+          <div className="absolute right-3 top-3 z-[2] flex rounded-full bg-white/90 p-0.5 text-[11.5px] font-semibold shadow-md ring-1 ring-black/10 backdrop-blur">
+            {[
+              [true, "Sharp"],
+              [false, "Google"],
+            ].map(([v, t]) => (
+              <button key={String(t)} onClick={() => setSharp(v as boolean)} className={`rounded-full px-3 py-1 transition ${sharp === v ? "bg-[#1f160e] text-white" : "text-[#5b4a3a] hover:text-[#1f160e]"}`} aria-pressed={sharp === v}>
+                {t as string}
+              </button>
+            ))}
+          </div>
+          {sharp && (ai.phase === "working" || aiNote) && (
+            <div className="pointer-events-none absolute left-1/2 top-3 z-[3] flex -translate-x-1/2 items-center gap-2 overflow-hidden rounded-full bg-[#1f160e]/85 py-1.5 pl-2.5 pr-3.5 text-[11.5px] font-semibold text-white shadow-lg backdrop-blur">
+              <span className={`h-2 w-2 rounded-full ${ai.phase === "working" ? "animate-pulse bg-[#ff8a4c]" : "bg-[#6fd3a2]"}`} />
+              {ai.phase === "working" ? (ai.tier === "fast" ? `AI is sharpening your street · ${Math.round(ai.p * 100)}%` : ai.tier === "hd" ? "Adding HD detail on a cloud GPU…" : `Adding finer detail · ${Math.round(ai.p * 100)}%`) : ai.phase === "done" && ai.ep === "cloud" ? "Street sharpened in HD by AI" : "Street sharpened by AI, on this device"}
+              {ai.phase === "working" && <span className="absolute bottom-0 left-0 h-[2px] bg-[#ff8a4c] transition-[width] duration-300" style={{ width: `${Math.round(ai.p * 100)}%` }} />}
+            </div>
+          )}
+          {sharp && <p className="pointer-events-none absolute bottom-1 right-[60px] z-[2] rounded bg-white/75 px-1.5 py-0.5 text-[10px] text-[#3d3d3d]">{SHARP_CREDIT}</p>}
+        </>
+      )}
       {err && (
         <div className="absolute inset-0 grid place-items-center bg-[#efe9df] p-6 text-center text-[14px] text-[#6b6257]">
           <div>

@@ -1,12 +1,16 @@
 "use client";
 
-import { AiMark } from "@/components/AiMark";
+import { GenVisual } from "./GenVisual";
+import type { VisualSpec } from "@/lib/ai/assistReply";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Keyboard, Mic, Send, Square, Volume2, VolumeX, X } from "lucide-react";
+import { Keyboard, MessageCircle, Mic, Send, Square, Volume2, VolumeX, X } from "lucide-react";
 import { Orb, orbLevel, type OrbState } from "@/components/Orb";
 import type { Derived, ProjectState } from "@/lib/project/project";
 import { contextOf, localAnswer } from "./Assistant";
+import { applyRoomEdit, parseRoomEdit, type RoomEdit } from "@/lib/project/planEdit";
+import type { Plan } from "@/lib/project/plan";
+import { vastuPlan } from "@/lib/project/vastu";
 import { track } from "@/lib/analytics/track";
 
 /**
@@ -18,13 +22,13 @@ import { track } from "@/lib/analytics/track";
 const SUGGEST = ["Why would it be rejected?", "Make it 3 BHK with stilt parking", "Fix everything you can", "Show me the plan from the top", "What are the fees?", "Which documents do I need?"];
 
 const HINT: Record<string, string> = {
-  pin: "Search the address or tap the plot on the map. Tap me to ask anything.",
-  frame: "Drag the white corners onto the boundary stones, or drag inside the frame to slide it.",
-  site: "The green glass box is everything the rules let you build here.",
-  plan: "Tell me what the client wants, like two 2 BHK flats with parking, and I will redraw the layouts.",
-  twin: "Pick a floor on the left to lift the roof off. Hover a room for its size.",
-  rules: "Say fix everything and I will apply every safe fix in one go.",
-  submit: "Fill the sample documents, sign and file. I will track the officer's review.",
+  pin: "Tap where you're standing, or type the address.",
+  frame: "Drag the corners onto the boundary stones.",
+  site: "The green box is everything the rules let you build here.",
+  plan: "Tell me what you need, or drag any wall yourself.",
+  twin: "Pick a floor on the left to lift the roof off.",
+  rules: "Say fix everything, and I'll apply every safe fix.",
+  submit: "Sign and file. I'll track the officer's review for you.",
 };
 
 /** What the guide says aloud when you arrive on a step, with voice guidance on. */
@@ -78,10 +82,13 @@ export function localIntent(text: string, step: string): AgentAction[] {
   if (opt) out.push({ type: "plan", option: opt[1].toUpperCase() });
   if (/fix (everything|all|it)|make it (pass|compliant)/.test(t)) out.push({ type: "fixAll" });
   if (/\b(tour|walk me through|show me around)\b/.test(t)) out.push({ type: "guide" });
+  if (/\bvaa?stu\b/.test(t)) out.push({ type: "vastu" });
+  const room = Object.keys(brief).length > 1 ? null : parseRoomEdit(text);
+  if (room) out.push({ ...room, local: true });
   return out;
 }
 
-type Msg = { who: "you" | "prach"; text: string; ai?: boolean; acts?: string[] };
+type Msg = { who: "you" | "prach"; text: string; ai?: boolean; acts?: string[]; visual?: VisualSpec; model?: string };
 export type AgentAction = { type: string; [k: string]: unknown };
 
 const describe = (a: AgentAction) =>
@@ -95,7 +102,46 @@ const describe = (a: AgentAction) =>
           ? "Applied every safe rule fix"
           : a.type === "view"
             ? `3D view: ${String(a.name)}`
-            : "Started the guide";
+            : a.type === "roomDone"
+              ? `Plan: ${String(a.did)}`
+              : a.type === "roomFail"
+                ? `Not changed: ${String(a.error)}`
+                : "Started the guide";
+
+/**
+ * Room edits are worked out here, against the plan on screen, so the reply can say
+ * truthfully whether they worked. Several edits in one request build on each other.
+ * Edits guessed from plain words that name no real room are dropped quietly.
+ */
+export function resolveRoomEdits(acts: AgentAction[], plan: Plan, roadBearing = 0): AgentAction[] {
+  let cur = plan;
+  const out: AgentAction[] = [];
+  const home = plan.floors.find((f) => f.use === "home")?.level;
+  for (const a of acts) {
+    if (a.type === "vastu") {
+      const v = vastuPlan(cur, roadBearing);
+      if (!v.floors.length) {
+        out.push({ type: "roomFail", error: `already as Vastu-friendly as these rooms allow (${v.before}/10)` });
+        continue;
+      }
+      cur = v.plan;
+      v.floors.forEach((f, i) => out.push({ type: "roomDone", level: f.level, floor: f, did: i ? `${f.label} follows the same layout` : `Vastu score ${v.before} to ${v.after} out of 10: ${v.moves.join(", ")}` }));
+      continue;
+    }
+    if (a.type !== "room") {
+      out.push(a);
+      continue;
+    }
+    const r = applyRoomEdit(cur, a as unknown as RoomEdit, home);
+    if ("error" in r) {
+      if (!a.local) out.push({ type: "roomFail", error: r.error });
+      continue;
+    }
+    cur = { ...cur, floors: cur.floors.map((f) => (f.level === r.level ? r.floor : f)) };
+    out.push({ type: "roomDone", level: r.level, floor: r.floor, did: r.did });
+  }
+  return out;
+}
 
 export function Guide({ state, d, step }: { state: ProjectState; d: Derived; step: string }) {
   const [open, setOpen] = useState(false);
@@ -146,7 +192,9 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
   // A short hint each time the step changes: the guide walks alongside the user.
   useEffect(() => {
     if (open) return;
-    const show = window.setTimeout(() => setHint(HINT[step] ?? null), 900);
+    const phone = window.innerWidth < 1024;
+    const text = phone && step === "twin" ? "Pick a floor at the top to lift the roof off. Tap a room for its size." : HINT[step] ?? null;
+    const show = window.setTimeout(() => setHint(text), 900);
     const hide = window.setTimeout(() => setHint(null), 5500);
     return () => {
       window.clearTimeout(show);
@@ -154,6 +202,7 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
     };
   }, [step, open]);
 
+  const sayId = useRef(0);
   const say = useCallback(
     async (text: string) => {
       if (!speak) return;
@@ -163,8 +212,18 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
         window.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(text);
         u.lang = "en-IN";
-        u.rate = 1.02;
-        const v = window.speechSynthesis.getVoices().find((x) => /en[-_]IN/i.test(x.lang)) ?? window.speechSynthesis.getVoices().find((x) => /^en/i.test(x.lang));
+        u.rate = 1.0;
+        u.pitch = 1.05;
+        // Best natural female English voice available: Indian English first, "Natural"/"Online" neural voices
+        // (Edge, Windows) and Google's voices over the old robotic ones.
+        const all = window.speechSynthesis.getVoices().filter((x) => /^en/i.test(x.lang));
+        const score = (x: SpeechSynthesisVoice) =>
+          (/en[-_]IN/i.test(x.lang) ? 40 : /en[-_]GB/i.test(x.lang) ? 10 : 0) +
+          (/natural|online|neural/i.test(x.name) ? 30 : 0) +
+          (/google/i.test(x.name) ? 15 : 0) +
+          (/neerja|heera|ananya|swara|aria|jenny|sonia|libby|female|zira|samantha|karen|moira|tessa|veena/i.test(x.name) ? 25 : 0) -
+          (/male\b|david|mark|ravi|prabhat|george|daniel|guy|ryan/i.test(x.name) && !/female/i.test(x.name) ? 50 : 0);
+        const v = all.sort((a, b) => score(b) - score(a))[0];
         if (v) u.voice = v;
         setOrb("speaking");
         const pulse = window.setInterval(() => (orbLevel.current = 0.3 + Math.random() * 0.5), 120);
@@ -175,25 +234,41 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
         window.speechSynthesis.speak(u);
       };
       if (!voice) return browserSay();
+      // Gemini's voice takes a few seconds per request, so the first sentence is voiced on its own and
+      // starts playing while the rest is still being made; every piece is requested at once.
+      const parts = (text.match(/[^.!?]+[.!?]+["”’)]*\s*|[^.!?]+$/g) ?? [text]).map((x) => x.trim()).filter(Boolean);
+      const chunks = parts.length > 1 ? [parts[0], ...(parts.slice(1).join(" ").match(/.{1,420}(?:[.!?]["”’)]*\s|$)/g) ?? []).map((x) => x.trim()).filter(Boolean)] : parts;
+      const my = ++sayId.current;
+      audio.current?.pause();
+      const loads = chunks.map((c) =>
+        fetch("/api/voice?op=tts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: c }) })
+          .then((r) => (r.ok ? r.blob() : null))
+          .catch(() => null),
+      );
+      let pulse = 0;
       try {
-        const r = await fetch("/api/voice?op=tts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
-        if (!r.ok) return browserSay();
-        const url = URL.createObjectURL(await r.blob());
-        audio.current?.pause();
-        const a = new Audio(url);
-        audio.current = a;
-        setOrb("speaking");
-        const pulse = window.setInterval(() => (orbLevel.current = 0.3 + Math.random() * 0.5), 120);
-        const done = () => {
-          window.clearInterval(pulse);
-          setOrb("idle");
+        for (let i = 0; i < loads.length; i++) {
+          const blob = await loads[i];
+          if (my !== sayId.current) return;
+          if (!blob) {
+            if (i === 0) return browserSay();
+            break;
+          }
+          const url = URL.createObjectURL(blob);
+          const a = new Audio(url);
+          audio.current = a;
+          setOrb("speaking");
+          if (!pulse) pulse = window.setInterval(() => (orbLevel.current = 0.3 + Math.random() * 0.5), 120);
+          await new Promise<void>((res) => {
+            a.onended = a.onerror = a.onpause = () => res();
+            a.play().catch(() => res());
+          });
           URL.revokeObjectURL(url);
-        };
-        a.onended = done;
-        a.onerror = done;
-        await a.play();
-      } catch {
-        setOrb("idle");
+          if (my !== sayId.current || a.currentTime < a.duration - 0.05) break; // stopped or interrupted
+        }
+      } finally {
+        window.clearInterval(pulse);
+        if (my === sayId.current) setOrb("idle");
       }
     },
     [speak, voice],
@@ -246,7 +321,7 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
     setQ("");
     setMsgs((m) => [...m, { who: "you", text }]);
     track("ask_prach", { ai: !!ai, step });
-    const local = localIntent(text, step);
+    const local = resolveRoomEdits(localIntent(text, step), d.plan, d.measure.bearing);
     const act = (acts: AgentAction[]) => {
       if (!acts.length) return;
       window.dispatchEvent(new CustomEvent("prach-agent", { detail: acts }));
@@ -265,12 +340,20 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
         .map((p) => p.name)
         .join("; ")}. Brief: ${state.program.bhk} BHK, ${state.program.unitsPerFloor} home(s) per floor, ${state.program.storeys} floors, ${state.program.stilt ? "stilt parking" : "home on ground"}.`;
       const r = await fetch("/api/assist", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: text, context: contextOf(state, d) + extra, step }) });
-      const j = (await r.json()) as { answer?: string; actions?: AgentAction[] };
-      const answer = j.answer ?? localAnswer(text, state, d);
-      // The AI's actions, or the words' plain intent when it named none.
-      const acts = j.actions?.length ? j.actions : local;
+      const j = (await r.json()) as { answer?: string; actions?: AgentAction[]; visual?: VisualSpec; model?: string };
+      // Moving to another step or fixing every rule only when the words ask for it; the model sometimes adds them unasked.
+      const wantsGo = /\b(go|open|next|back|take me|move on|show me the|step)\b/i.test(text);
+      const wantsFix = /\b(fix|pass|compliant|approvable)\b/i.test(text);
+      const asked = (j.actions ?? []).filter((a) => (a.type !== "go" || wantsGo) && (a.type !== "fixAll" || wantsFix));
+      const aiActs = asked.length ? resolveRoomEdits(asked, d.plan, d.measure.bearing) : [];
+      // A plain room edit ("make bedroom 1 bigger", "swap kitchen and dining") is done exactly as asked, at once;
+      // the AI may add other actions but not swap the layout underneath it.
+      const localRooms = local.filter((a) => a.type === "roomDone");
+      const acts = localRooms.length ? [...localRooms, ...aiActs.filter((a) => a.type !== "roomDone" && a.type !== "roomFail" && a.type !== "plan")] : aiActs.length ? aiActs : local;
+      const aiDidRoom = aiActs.some((a) => a.type === "roomDone");
+      const answer = localRooms.length && !aiDidRoom ? `Done. ${localRooms.map((a) => String(a.did)).join("; ")}. Every rule is checked again.` : (j.answer ?? localAnswer(text, state, d));
       act(acts);
-      setMsgs((m) => [...m, { who: "prach", text: answer, ai: !!j.answer, acts: acts.map(describe) }]);
+      setMsgs((m) => [...m, { who: "prach", text: answer, ai: !!j.answer, acts: acts.map(describe), visual: j.visual, model: j.model }]);
       setOrb("idle");
       say(answer);
     } catch {
@@ -366,7 +449,7 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
 
   const last = [...msgs].reverse().find((m) => m.who === "prach");
   const lastYou = [...msgs].reverse().find((m) => m.who === "you");
-  const status = orb === "listening" ? "Listening… tap to stop" : orb === "thinking" ? "Thinking…" : orb === "speaking" ? "Speaking" : "Tap the orb and talk";
+  const status = orb === "listening" ? "Listening… tap to stop" : orb === "thinking" ? "Thinking…" : orb === "speaking" ? "Speaking…" : "Tap the orb to talk";
 
   return (
     <>
@@ -378,43 +461,59 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: 8 }}
               onClick={() => setOpen(true)}
-              className="hero-amber mb-2 max-w-[250px] rounded-2xl rounded-bl-md px-3.5 py-2.5 text-left text-[12.5px] leading-snug text-[#3d2e21] shadow-xl"
+              className="hint-bubble mb-2 max-w-[260px] rounded-2xl rounded-bl-md px-3.5 py-2.5 text-left text-[13px] leading-snug text-[#2a1d12]"
             >
+              <span className="mb-0.5 block text-[10px] font-semibold uppercase tracking-[0.12em] text-[#c45a2c]">Prach says</span>
               {hint}
             </motion.button>
           )}
         </AnimatePresence>
-        <div className="flex flex-col items-center gap-1">
-          <button onClick={() => setOpen((o) => !o)} className="relative grid h-[52px] w-[52px] place-items-center rounded-full transition hover:scale-105" aria-label={open ? "Close the Prach guide" : "Ask Prach"}>
-            <Orb state={orb} size={52} />
+        {/* The guide: the orb in a fine turning colour ring (tap it to talk), its name and live status, and a chat button to type. */}
+        <div className="guide-dock flex items-center gap-2.5 rounded-full p-1.5 pr-1.5" data-state={orb}>
+          <button
+            onClick={() => {
+              if (open) return setOpen(false);
+              setMode("talk");
+              setOpen(true);
+              setWalk(true);
+            }}
+            className="guide-ring relative grid h-[50px] w-[50px] shrink-0 place-items-center rounded-full transition hover:scale-105"
+            aria-label={open ? "Close the Prach guide" : "Talk to Prach"}
+            title={open ? "Close" : "Tap to talk"}
+          >
+            <span className="guide-ring-glow" aria-hidden />
+            <span className="relative grid h-[45px] w-[45px] place-items-center overflow-hidden rounded-full bg-[#fbf1e3]">
+              <Orb state={orb} size={54} />
+            </span>
             {open && <X size={14} className="absolute -right-0.5 -top-0.5 rounded-full bg-[var(--p-ink)] p-0.5 text-white" />}
           </button>
           {!open && (
-            <div className="flex overflow-hidden rounded-full bg-[rgba(255,250,242,.9)] text-[#3d2e21] shadow-md ring-1 ring-black/5">
+            <>
               <button
                 onClick={() => {
-                  setMode("talk");
+                  setMode("chat");
                   setOpen(true);
-                  setWalk(true);
                 }}
-                className="grid h-6 w-7 place-items-center hover:bg-white"
-                aria-label="Talk to Prach"
-                title="Talk"
+                className="min-w-0 text-left leading-tight"
+                aria-label="Open the Prach guide"
               >
-                <Mic size={12} />
+                <span className="flex items-center gap-1 whitespace-nowrap text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--p-ink)]">
+                  Ask Prach <span className="guide-spark" aria-label="AI">✦</span>
+                </span>
+                <span className="guide-status mt-0.5 block whitespace-nowrap text-[11px]">{status}</span>
               </button>
               <button
                 onClick={() => {
                   setMode("chat");
                   setOpen(true);
                 }}
-                className="grid h-6 w-7 place-items-center border-l border-black/5 hover:bg-white"
+                className="ml-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--p-accent)] text-white shadow-[0_6px_14px_-6px_rgba(201,90,51,.8)] transition hover:bg-[var(--p-accent-2)]"
                 aria-label="Chat with Prach"
-                title="Chat"
+                title="Type a message"
               >
-                <Keyboard size={12} />
+                <MessageCircle size={17} />
               </button>
-            </div>
+            </>
           )}
         </div>
       </div>
@@ -431,9 +530,9 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
             <div className="flex items-center gap-2.5 border-b border-white/50 px-3.5 py-2.5">
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-2 text-[14px] font-semibold text-[#1f160e]">
-                  Prach guide <AiMark size="xs" />
+                  Prach guide <span className="guide-spark" aria-label="AI">✦</span>
                 </p>
-                <p className="truncate text-[11px] text-[#6e5c4a]">{ai ? `Claude Haiku · acts in the app${voice ? " · Chirp 3 HD voice" : " · browser voice"}` : "Rule engine · acts in the app · browser voice"}</p>
+                <p className="truncate text-[11px] text-[#6e5c4a]">{ai ? `Claude Haiku · acts in the app${voice ? " · Gemini voice" : " · browser voice"}` : "Rule engine · acts in the app · browser voice"}</p>
               </div>
               {/* Talk | Chat */}
               <div className="flex rounded-full bg-white/60 p-0.5 text-[12px] font-semibold">
@@ -517,7 +616,8 @@ export function Guide({ state, d, step }: { state: ProjectState; d: Derived; ste
                           ✓ {a}
                         </span>
                       ))}
-                      {m.ai && <span className="mt-1 block text-[10px] text-[#8a7560]">Claude · confirm with the authority</span>}
+                      {m.visual && <GenVisual v={m.visual} model={m.model} facts={`${state.program.bhk} BHK, ${state.program.storeys} floors, ${d.feas.heightM} m tall, plot ${state.proposal.plotWidthM} x ${state.proposal.plotDepthM} m, on a narrow residential street`} />}
+                      {m.ai && <span className="mt-1 block text-[10px] text-[#8a7560]">{m.model?.startsWith("gemini") ? "Gemini" : "Claude"} · confirm with the authority</span>}
                     </div>
                   ))}
                   <div ref={end} />

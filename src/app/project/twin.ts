@@ -10,7 +10,12 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import type { Feasibility, Proposal } from "@/lib/site/feasibility";
 import type { LatLng } from "@/lib/site/geo";
 import { buildingHeight, roadWidth, type OsmData } from "@/lib/site/osm";
-import { latLngToUV, type FrameMeasure } from "@/lib/project/frame";
+import { latLngToUV, uvToLatLng, type FrameMeasure } from "@/lib/project/frame";
+import { regionOf } from "./twinRegion";
+import { initVehicleEnv } from "./twinVehicles";
+import { TwinTracer, traceSupported } from "./twinTrace";
+import { buildingDepth, buildingDetails, movingTraffic, parapets, shopsAndBillboards, streetLife, streetLights, type RoadSeg } from "./twinStreet";
+import { alignToPhoto, asphaltTexture, shoulderTexture, terraceMaterial, facadeMaterial, looksLikeTrees, loadSatellite, photoGeometry, photoGround, photoWallMaterial, realSky, roofMaterial, type Satellite } from "./twinPhoto";
 import type { Floor, Plan, Room, RoomKind, Seg } from "@/lib/project/plan";
 import { sunPosition } from "@/lib/project/sun";
 
@@ -70,6 +75,7 @@ const FLOOR_COL: Record<RoomKind, number> = {
 };
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
+const PHOTO_RIM = new THREE.LineBasicMaterial({ color: 0xfbf6ec, transparent: true, opacity: 0.75 });
 function mat(color: number, opts: Partial<THREE.MeshStandardMaterialParameters> = {}) {
   const key = `${color}-${JSON.stringify(opts)}`;
   let m = matCache.get(key);
@@ -164,17 +170,48 @@ export class TwinScene {
   private glide: { from: THREE.Vector3; to: THREE.Vector3; lf: THREE.Vector3; lt: THREE.Vector3; t0: number; dur: number } | null = null;
   private focus: number | "all" = "all";
   private cut = 1;
-  private neighbours: { mesh: THREE.Mesh; h: number; clay?: THREE.Material | THREE.Material[] }[] = [];
+  private neighbours: { mesh: THREE.Mesh; h: number; clay?: THREE.Material | THREE.Material[]; ring?: THREE.Vector3[] }[] = [];
+  /** world shift that puts the OSM outlines on the photo (Real look only) */
+  private photoShift = new THREE.Vector3();
+  private aligned = false;
+  private roadMesh: THREE.Mesh | null = null;
+  private shoulderMesh: THREE.Mesh | null = null;
+  private tanks: THREE.Group | null = null;
+  private life: THREE.Group | null = null;
+  private hemi!: THREE.HemisphereLight;
+  private hemiBase = 0.62;
+  private roadSegs: RoadSeg[] = [];
+  private patternBlds: { ring: THREE.Vector3[]; h: number }[] = [];
+  private traffic: ((dt: number) => void) | null = null;
+  private trafficT = 0;
+  private night: ((k: number) => void) | null = null;
+  private edgeLine: THREE.LineSegments | null = null;
   /** "pattern": the street is drawn from the plot pattern (OSM too coarse here). */
   private street: "osm" | "pattern" = "osm";
   private roadW = 7.2;
-  private layer: "clay" | "heights" | "figure" = "clay";
+  private layer: "clay" | "heights" | "figure" | "photo" = "clay";
+  /** Real look: the flat ground, roads and greens it hides once the photo ground is in. */
+  private flatOnly: THREE.Object3D[] = [];
+  private photoG: THREE.Mesh | null = null;
+  private sat: Satellite | null = null;
+  private ctxId = 0;
   private showLabels = true;
   private at: LatLng | null = null;
   private bearing = 0;
   private hour = 15;
   private composer: EffectComposer | null = null;
   private frameN = 0;
+  /** Live path tracing when the camera rests in the photo layer (WebGPU only). */
+  // Off for scripted film captures (localStorage prach-no-trace=1).
+  traceEnabled = typeof localStorage === "undefined" || localStorage.getItem("prach-no-trace") !== "1";
+  private trace: TwinTracer | null = null;
+  private tracing = false;
+  private dragging = false;
+  private camKey = "";
+  /** Last time the camera moved: frames drawn while it moves skip the costly AO pass. */
+  private lastCamMove = 0;
+  private wasFast = false;
+  private stillSince = 0;
   private sky: THREE.Texture | null = null;
   private lastCam = new THREE.Matrix4();
   onHover: (h: HoverInfo | null) => void = () => {};
@@ -204,14 +241,16 @@ export class TwinScene {
     const pm = new THREE.PMREMGenerator(r);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.32;
+    initVehicleEnv(r);
     pm.dispose();
-    this.scene.add(new THREE.HemisphereLight(0xf7efe2, 0xa8977d, 0.62));
+    this.hemi = new THREE.HemisphereLight(0xf7efe2, 0xa8977d, 0.62);
+    this.scene.add(this.hemi);
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.3);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(4096, 4096);
     const sc = sun.shadow.camera;
-    sc.left = sc.bottom = -70;
-    sc.right = sc.top = 70;
+    sc.left = sc.bottom = -100;
+    sc.right = sc.top = 100;
     sc.near = 1;
     sc.far = 400;
     sun.shadow.bias = -0.0003;
@@ -227,8 +266,12 @@ export class TwinScene {
     this.controls.maxPolarAngle = Math.PI * 0.495;
     this.controls.minDistance = 1;
     this.controls.maxDistance = 320;
+    this.controls.addEventListener("end", () => (this.dragging = false));
     this.controls.addEventListener("start", () => {
+      this.dragging = true;
+      this.stopTrace();
       this.glide = null;
+      this.spin = null;
       this.invalidate();
       if (this.camera.fov !== 38) {
         this.camera.fov = 38;
@@ -275,7 +318,10 @@ export class TwinScene {
     canvas.addEventListener("pointermove", this.onMove);
     canvas.addEventListener("pointerleave", this.onLeave);
     canvas.addEventListener("click", this.onClick);
-    this.controls.addEventListener("change", () => this.invalidate());
+    this.controls.addEventListener("change", () => {
+      this.lastCamMove = performance.now();
+      this.invalidate();
+    });
     // Any public change to the scene (set*, show*, clear*, view, flyIn, dive, stills) asks for a
     // fresh frame and fresh shadows. Without this the loop drew at full quality 60 times a second
     // even when nothing moved, which starved the page and made the panels feel laggy.
@@ -302,11 +348,47 @@ export class TwinScene {
   private paused = false;
   invalidate(scene = false) {
     this.dirty = Math.max(this.dirty, 2);
-    if (scene) this.renderer.shadowMap.needsUpdate = true;
+    if (scene) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.stopTrace();
+    }
+  }
+  /** Hide the path-traced picture and go back to drawing live. */
+  stopTrace() {
+    this.stillSince = performance.now();
+    if (this.trace?.on) this.invalidate();
+    this.trace?.stop();
+  }
+  /** Start path tracing once the camera has rested a moment in the photo layer. */
+  private maybeTrace() {
+    // Only where the visitor drives the camera (the project steps), never the homepage film.
+    if (!this.traceEnabled || !this.controls.enabled || this.focus !== "all" || this.outlooking || this.layer !== "photo" || !this.life?.visible || this.glide || this.dragging || this.trace?.failed || !traceSupported()) {
+      this.stillSince = performance.now();
+      return;
+    }
+    const p = this.camera.position,
+      t = this.controls.target;
+    const key = [p.x, p.y, p.z, t.x, t.y, t.z].map((v) => v.toFixed(3)).join();
+    const now = performance.now();
+    if (key !== this.camKey) {
+      this.camKey = key;
+      this.stillSince = now;
+      return;
+    }
+    if (this.tracing || now - this.stillSince < 900) return;
+    this.tracing = true;
+    this.trace ??= new TwinTracer(this.canvas.parentElement ?? this.canvas, this.canvas);
+    const night = this.sun.intensity < 0.5;
+    // Real daylight: the sun gives several times the light of the whole sky; an even split looks overcast.
+    const sky = night ? { top: 0x16203a, bottom: 0x3b3430, intensity: 0.35 } : { top: 0x6f9ccc, bottom: 0xd9d6cc, intensity: 0.38 };
+    void this.trace.start(this.scene, this.camera, sky).finally(() => {
+      this.tracing = false;
+    });
   }
   /** Stop drawing while the canvas is hidden behind another step (keeps the WebGL scene alive). */
   setPaused(p: boolean) {
     this.paused = p;
+    if (p) this.stopTrace();
     if (!p) {
       this.resize();
       this.invalidate(true);
@@ -331,6 +413,7 @@ export class TwinScene {
   }
 
   private resize() {
+    this.stopTrace();
     this.invalidate();
     const el = this.canvas.parentElement ?? this.canvas;
     const w = el.clientWidth || 800,
@@ -378,6 +461,7 @@ export class TwinScene {
 
   private setHovered(m: THREE.Mesh | null) {
     if (this.hovered === m) return;
+    if (m) this.stopTrace(); // the highlight lives in the live view
     this.invalidate();
     if (this.hovered) {
       const mm = this.hovered.material as THREE.MeshBasicMaterial;
@@ -393,7 +477,23 @@ export class TwinScene {
 
   private tick() {
     if (this.paused) return;
-    const moving = !!this.glide || this.dirty > 0;
+    // While the path tracer refines a still picture, the street holds its breath.
+    if (this.trace?.on) {
+      this.trace.frame();
+      return;
+    }
+    this.maybeTrace();
+    if (this.traffic && this.layer === "photo" && this.life?.visible && this.frameN % 3 === 0) {
+      const now = performance.now();
+      const dt = this.trafficT ? Math.min(0.2, (now - this.trafficT) / 1000) : 0;
+      this.trafficT = now;
+      this.traffic(dt);
+      this.dirty = Math.max(this.dirty, 1);
+    } else if (this.layer !== "photo") this.trafficT = 0;
+    // The camera has settled since the last (quick) frame: draw one full-quality frame.
+    if (this.wasFast && !this.glide && !this.dragging && performance.now() - this.lastCamMove >= 160) this.dirty = Math.max(this.dirty, 1);
+    if (this.spin) this.stepSpin();
+    const moving = !!this.glide || !!this.spin || this.dirty > 0;
     // Rule pins pulse; that alone needs only a light refresh (about 20 fps), not 60.
     const pulsing = this.pinG.children.length > 0 && this.frameN % 3 === 0;
     this.frameN++;
@@ -421,7 +521,12 @@ export class TwinScene {
       const s = 1 + 0.12 * Math.sin(t * 3 + i);
       c.scale.setScalar(s);
     });
-    if (this.composer && this.layer !== "figure") this.composer.render();
+    // While the camera moves, draw without ambient occlusion (about 3x cheaper on the GPU), so
+    // orbiting holds 60 fps; the full-quality frame follows the moment the camera settles.
+    const fast = !!this.glide || this.dragging || performance.now() - this.lastCamMove < 160;
+    if (this.wasFast && !fast) this.dirty = Math.max(this.dirty, 1);
+    this.wasFast = fast;
+    if (this.composer && this.layer !== "figure" && !fast) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
     // Re-check label overlaps when the camera moves (and every ~half second anyway).
@@ -470,6 +575,21 @@ export class TwinScene {
     this.clearGroup(this.plotG);
     this.existing = [];
     this.neighbours = [];
+    this.flatOnly = [];
+    this.photoG = null;
+    this.sat = null;
+    this.photoShift.set(0, 0, 0);
+    this.aligned = false;
+    this.roadMesh = null;
+    this.shoulderMesh = null;
+    this.tanks = null;
+    this.life = null;
+    this.roadSegs = [];
+    this.patternBlds = [];
+    this.traffic = null;
+    this.night = null;
+    this.edgeLine = null;
+    this.ctxId++;
     const uv = (p: LatLng) => {
       const q = latLngToUV(measure, p);
       // rescale from the framed plot (irregular) to the proposal's rectangle
@@ -481,6 +601,7 @@ export class TwinScene {
     g.rotation.x = -Math.PI / 2;
     g.receiveShadow = true;
     this.world.add(g);
+    this.flatOnly.push(g);
 
     if (this.street === "pattern") {
       this.buildPattern(at, opts.frontSetback ?? proposal.setbacks.front ?? 3);
@@ -503,15 +624,20 @@ export class TwinScene {
       mesh.position.y = 0.02;
       mesh.receiveShadow = true;
       this.world.add(mesh);
+      this.flatOnly.push(mesh);
     }
 
     // roads
     const roadGeoms: THREE.BufferGeometry[] = [];
+    const roadLined: boolean[] = [];
     const edgeGeoms: THREE.BufferGeometry[] = [];
+    let roadIdx = 0;
     let near: { name?: string; kind: string; w: number; d: number; pos: THREE.Vector3 } | null = null;
     for (const r of osm.roads) {
       if (["footway", "path", "steps", "cycleway", "pedestrian", "corridor", "elevator", "construction", "proposed"].includes(r.kind)) continue;
       const w = roadWidth(r).m;
+      const lined = w >= 6.5;
+      const ry = 0.05 + (roadIdx++ % 24) * 0.0015; // each road a hair higher: no flicker where roads cross
       const pts = r.line.map((p) => {
         const q = uv(p);
         return this.P(q.u, q.v);
@@ -522,30 +648,46 @@ export class TwinScene {
         const len = a.distanceTo(b);
         if (len < 0.05 || Math.hypot(a.x, a.z) > 200) continue;
         const ang = Math.atan2(b.x - a.x, b.z - a.z);
-        const mk = (width: number, y: number, list: THREE.BufferGeometry[]) => {
+        const mk = (width: number, y: number, list: THREE.BufferGeometry[], tileM: number, isRoad: boolean) => {
           const pg = new THREE.PlaneGeometry(width, len);
+          // u across the road (0..1), v along it in texture tiles
+          const uvA = pg.getAttribute("uv") as THREE.BufferAttribute;
+          for (let i = 0; i < uvA.count; i++) uvA.setY(i, uvA.getY(i) * (len / tileM));
           pg.rotateX(-Math.PI / 2);
           pg.rotateY(ang);
           pg.translate((a.x + b.x) / 2, y, (a.z + b.z) / 2);
           list.push(pg);
           const cg = new THREE.CircleGeometry(width / 2, 16);
+          const uvC = cg.getAttribute("uv") as THREE.BufferAttribute;
+          // junction caps: plain tarmac (off the centre line) / plain shoulder
+          for (let i = 0; i < uvC.count; i++) uvC.setXY(i, isRoad ? 0.3 : uvC.getX(i) * ((width / tileM) * 2), isRoad ? 0.05 : uvC.getY(i) * ((width / tileM) * 2));
           cg.rotateX(-Math.PI / 2);
           cg.translate(b.x, y, b.z);
           list.push(cg);
+          if (isRoad) roadLined.push(lined, lined);
         };
-        mk(w + 2.2, 0.03, edgeGeoms);
-        mk(w, 0.05, roadGeoms);
+        this.roadSegs.push({ a: a.clone(), b: b.clone(), w });
+        mk(w + 2.6, 0.03, edgeGeoms, 4, false);
+        mk(w, ry, roadGeoms, 24, true);
         const mid = new THREE.Vector3((a.x + b.x) / 2, 0, (a.z + b.z) / 2);
         const dd = mid.length();
         if (!near || dd < near.d) near = { name: r.name, kind: r.kind, w, d: dd, pos: mid };
       }
     }
     if (roadGeoms.length) {
-      const rm = new THREE.Mesh(mergeGeometries(roadGeoms), mat(COL.road, { roughness: 0.95 }));
+      const merged = mergeGeometries(roadGeoms, true);
+      // group i = roadGeoms[i]: material 0 plain tarmac, 1 with a centre line (Real look); clay uses one colour
+      merged.groups.forEach((gr, i) => (gr.materialIndex = roadLined[i] ? 1 : 0));
+      const rm = new THREE.Mesh(merged, mat(COL.road, { roughness: 0.95 }));
       rm.receiveShadow = true;
       const em = new THREE.Mesh(mergeGeometries(edgeGeoms), mat(COL.roadEdge, { roughness: 1 }));
       em.receiveShadow = true;
       this.world.add(em, rm);
+      this.flatOnly.push(em, rm);
+      this.roadMesh = rm;
+      this.shoulderMesh = em;
+      rm.userData.clayMat = rm.material;
+      em.userData.clayMat = em.material;
     }
     if (near) {
       const n = near as { name?: string; kind: string; w: number; d: number; pos: THREE.Vector3 };
@@ -601,7 +743,7 @@ export class TwinScene {
       const mesh = new THREE.Mesh(geo, onPlot ? new THREE.MeshStandardMaterial({ color: 0xc9b8a0, transparent: true, opacity: 0.35, depthWrite: false }) : [capM, sideM]);
       mesh.castShadow = !onPlot;
       mesh.receiveShadow = true;
-      if (!onPlot) this.neighbours.push({ mesh, h });
+      if (!onPlot) this.neighbours.push({ mesh, h, ring: pts2 });
       if (onPlot) {
         this.existing.push(mesh);
         mesh.visible = false;
@@ -612,7 +754,13 @@ export class TwinScene {
 
     // soft outlines on neighbouring blocks (one merged draw call)
     const nEdges = this.neighbours.map((n) => new THREE.EdgesGeometry(n.mesh.geometry, 30));
-    if (nEdges.length) this.world.add(new THREE.LineSegments(mergeGeometries(nEdges), new THREE.LineBasicMaterial({ color: 0xb59a78, transparent: true, opacity: 0.45 })));
+    if (nEdges.length) {
+      const ln = new THREE.LineSegments(mergeGeometries(nEdges), new THREE.LineBasicMaterial({ color: 0xb59a78, transparent: true, opacity: 0.45 }));
+      ln.userData.clayOnly = true;
+      ln.userData.clayMat = ln.material;
+      this.edgeLine = ln;
+      this.world.add(ln);
+    }
 
     // trees: OSM trees, then a few in greens and along streets
     const R = rng(Math.round(at.lat * 1e5) ^ Math.round(at.lng * 1e5));
@@ -678,6 +826,8 @@ export class TwinScene {
     });
     crowns.castShadow = true;
     trunks.castShadow = true;
+    // the photo already has the real trees: these are for the clay model only (OSM streets)
+    if (this.street === "osm") crowns.userData.clayOnly = trunks.userData.clayOnly = true;
     this.world.add(crowns, trunks);
 
     this.drawPlot(proposal);
@@ -706,6 +856,7 @@ export class TwinScene {
       const walk = new THREE.Mesh(new THREE.BoxGeometry(260, 0.12, rw + 2.6), walkM);
       walk.position.set(0, 0.06, zc);
       walk.receiveShadow = true;
+      this.roadSegs.push({ a: new THREE.Vector3(-125, 0, zc), b: new THREE.Vector3(125, 0, zc), w: rw });
       const road = new THREE.Mesh(new THREE.BoxGeometry(260, 0.14, rw), roadM);
       road.position.set(0, 0.07, zc);
       road.receiveShadow = true;
@@ -742,6 +893,11 @@ export class TwinScene {
         this.world.add(m);
         this.neighbours.push({ mesh: m, h, clay: m.material as THREE.Material[] });
         const face = z0 + dir * fs;
+        {
+          const hw = (W - 0.06) / 2,
+            hd = depth / 2;
+          this.patternBlds.push({ h, ring: [new THREE.Vector3(x - hw, 0, zc - hd), new THREE.Vector3(x + hw, 0, zc - hd), new THREE.Vector3(x + hw, 0, zc + hd), new THREE.Vector3(x - hw, 0, zc + hd)] });
+        }
         // parapet on the road face
         const p = new THREE.Mesh(new THREE.BoxGeometry(W - 0.06, 0.9, 0.18), wall);
         p.position.set(x, h + 0.45, face + dir * 0.09);
@@ -804,16 +960,32 @@ export class TwinScene {
     });
     crowns.castShadow = true;
     trunks.castShadow = true;
+    // the photo already has the real trees: these are for the clay model only (OSM streets)
+    if (this.street === "osm") crowns.userData.clayOnly = trunks.userData.clayOnly = true;
     this.world.add(crowns, trunks);
   }
 
   /** Map layers for the neighbourhood: clay model, heights ramp, or figure-ground. */
-  setLayer(layer: "clay" | "heights" | "figure") {
+  setLayer(layer: "clay" | "heights" | "figure" | "photo") {
     this.layer = layer;
     const capM = mat(COL.capN, { roughness: 0.9 });
     const sideM = mat(COL.sideN, { roughness: 0.92 });
     const ramp = [0xf3e3c3, 0xf0c48c, 0xe79a5f, 0xd86b45, 0xb54a3a];
+    if (layer === "photo") {
+      this.applyPhoto();
+      if (this.street === "osm" && this.at && this.measure && !this.sat) {
+        const id = this.ctxId;
+        loadSatellite(this.at, 7, this.renderer.capabilities.getMaxAnisotropy()).then((sat) => {
+          if (!sat || id !== this.ctxId) return;
+          this.sat = sat;
+          if (this.layer === "photo") this.applyPhoto();
+        });
+      }
+      return;
+    }
     for (const n of this.neighbours) {
+      if (n.mesh.userData.clayGeo) n.mesh.geometry = n.mesh.userData.clayGeo;
+      if (n.mesh.userData.basePos) n.mesh.position.copy(n.mesh.userData.basePos);
       if (layer === "clay") n.mesh.material = n.clay ?? [capM, sideM];
       else if (layer === "figure") n.mesh.material = mat(0x2a2723, { roughness: 1 });
       else {
@@ -821,7 +993,212 @@ export class TwinScene {
         n.mesh.material = mat(ramp[i], { roughness: 0.9 });
       }
     }
+    for (const o of this.flatOnly) o.visible = true;
+    this.world.traverse((o) => o.userData.clayOnly && (o.visible = true));
+    if (this.tanks) this.tanks.visible = false;
+    if (this.life) this.life.visible = false;
+    for (const o of [this.roadMesh, this.edgeLine, this.shoulderMesh]) {
+      if (!o) continue;
+      o.position.set(0, 0, 0);
+      if (o.userData.clayMat) o.material = o.userData.clayMat;
+    }
+    if (this.photoG) this.photoG.visible = false;
+    this.hemi.color.set(0xf7efe2);
+    this.hemi.groundColor.set(0xa8977d);
+    this.hemiBase = this.hemi.intensity = 0.62;
+    this.setSun(this.hour);
+    this.sun.shadow.intensity = 1;
+    if (this.scene.fog) {
+      const f = this.scene.fog as THREE.Fog;
+      f.color.set(0xe4d8c6);
+      f.near = 190;
+      f.far = 380;
+    }
     this.scene.background = layer === "figure" ? new THREE.Color(0xfbf8f2) : (this.sky ?? new THREE.Color(COL.bg));
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** The Real look: photo roofs and ground (when the photo is in), painted facades, a blue sky. */
+  /** Parapets, building details, parked and moving traffic, poles, street lights, shops, billboards. */
+  private ensureLife() {
+    if (!this.life) {
+      this.life = new THREE.Group();
+      const osm = this.street === "osm";
+      const blds = osm ? this.neighbours.filter((n) => n.ring).map((n) => ({ ring: n.ring!, h: n.h })) : this.patternBlds;
+      const at = this.at!;
+      const seed = Math.round(at.lat * 1e5) ^ Math.round(at.lng * 1e5);
+      if (osm) {
+        const pp = parapets(blds);
+        if (pp) this.life.add(pp);
+      }
+      this.life.add(buildingDetails(blds, Math.round(at.lat * 1e4)));
+      // the drawn street already has its own stair heads and balconies on the road face
+      if (osm) {
+        // nothing projecting into the street camera's line of sight to the plot
+        const sh0 = this.photoShift;
+        const W0 = this.W,
+          D0 = this.D;
+        const corridor = (q: THREE.Vector3) => Math.abs(q.x + sh0.x) < W0 / 2 + 8 && q.z + sh0.z < -D0 / 2 + 2 && q.z + sh0.z > -D0 / 2 - 30;
+        this.life.add(buildingDepth(blds, seed, true, corridor));
+      }
+      const sh = this.photoShift.clone();
+      const W = this.W,
+        D = this.D;
+      // keep the plot's own frontage clear
+      const avoid = (q: THREE.Vector3) => Math.abs(q.x + sh.x) < W / 2 + 2 && Math.abs(q.z + sh.z) < D / 2 + 4;
+      const region = regionOf(at.lat, at.lng);
+      this.life.add(streetLife(this.roadSegs, seed, avoid, region));
+      const lights = streetLights(this.roadSegs, seed, avoid);
+      this.life.add(lights.group);
+      const shops = shopsAndBillboards(blds, this.roadSegs, seed, region, avoid);
+      this.life.add(shops.group);
+      this.night = (k: number) => {
+        lights.setNight(k);
+        shops.openMat.emissiveIntensity = 0.25 + k * 0.9;
+      };
+      const tr = movingTraffic(this.roadSegs, seed, region);
+      this.life.add(tr.group);
+      this.traffic = tr.tick;
+      this.world.add(this.life);
+      this.setSun(this.hour);
+    }
+    this.life.visible = true;
+    this.life.position.copy(this.photoShift);
+  }
+
+  private applyPhoto() {
+    const sat = this.sat;
+    const m = this.measure;
+    const toLL = (x: number, z: number) => (m ? uvToLatLng(m, this.W / 2 - x, z + this.D / 2) : { lat: 0, lng: 0 });
+    const aniso = this.renderer.capabilities.getMaxAnisotropy();
+    // slide the OSM blocks onto the photo (once per photo)
+    if (sat && m && !this.aligned) {
+      const px = (x: number, z: number): [number, number] => {
+        const [u, v] = sat.uvOf(toLL(x, z));
+        return [u * sat.size, (1 - v) * sat.size];
+      };
+      const edges: [number, number][] = [];
+      for (const n of this.neighbours) {
+        const r = n.ring;
+        if (!r || Math.hypot(r[0].x, r[0].z) > 110) continue;
+        for (let i = 0; i < r.length; i++) {
+          const a = r[i],
+            b = r[(i + 1) % r.length];
+          const L = Math.hypot(b.x - a.x, b.z - a.z);
+          for (let t = 0.5; t < L; t += 0.5) edges.push(px(a.x + ((b.x - a.x) * t) / L, a.z + ((b.z - a.z) * t) / L));
+        }
+      }
+      const [dx, dy] = alignToPhoto(sat, edges);
+      // pixel shift → world shift, from the local pixel/metre relation
+      const p0 = px(0, 0),
+        px1 = px(1, 0),
+        pz1 = px(0, 1);
+      const a = px1[0] - p0[0],
+        c = px1[1] - p0[1],
+        b = pz1[0] - p0[0],
+        d = pz1[1] - p0[1];
+      const det = a * d - b * c || 1;
+      this.photoShift.set((d * dx - b * dy) / det, 0, (-c * dx + a * dy) / det);
+      this.aligned = true;
+    }
+    const key = sat ? `sat${this.photoShift.x.toFixed(2)},${this.photoShift.z.toFixed(2)}` : "plain";
+    const roof = roofMaterial(sat);
+    this.neighbours.forEach((n, i) => {
+      const ud = n.mesh.userData;
+      ud.clayGeo ??= n.mesh.geometry;
+      ud.basePos ??= n.mesh.position.clone();
+      if (sat && n.ring) n.mesh.position.copy(ud.basePos).add(this.photoShift);
+      if (ud.photoKey !== key) {
+        n.mesh.geometry = ud.clayGeo;
+        (ud.photoGeo as THREE.BufferGeometry | undefined)?.dispose();
+        ud.photoGeo = photoGeometry(n.mesh, toLL, sat && m ? sat : null);
+        if (sat && m && n.ring) {
+          const c = n.ring.reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(1 / n.ring.length).add(this.photoShift);
+          const at = sat.uvOf(toLL(c.x, c.z));
+          ud.wallMat = photoWallMaterial(sat, at, aniso);
+          ud.treeRoof = looksLikeTrees(sat, at);
+          // a terrace under trees: roof uvs in metres, for the concrete texture
+          if (ud.treeRoof) {
+            (ud.photoGeo as THREE.BufferGeometry).dispose();
+            ud.photoGeo = photoGeometry(n.mesh, toLL, null);
+          }
+        }
+        ud.photoKey = key;
+      }
+      n.mesh.geometry = ud.photoGeo;
+      n.mesh.material = [ud.treeRoof ? (ud.terrace ??= terraceMaterial(aniso)) : roof, (ud.wallMat as THREE.Material | undefined) ?? facadeMaterial((i * 7 + Math.round(n.h * 3)) % 97, aniso)];
+    });
+    if (sat && m) {
+      if (!this.photoG) {
+        this.photoG = photoGround(400, toLL, sat);
+        this.world.add(this.photoG);
+      }
+      this.photoG.visible = true;
+      for (const o of this.flatOnly) o.visible = false;
+      this.world.traverse((o) => o.userData.clayOnly && (o.visible = false));
+      // streets back on top as clean asphalt, so roads under the canopy still read
+      const aniso2 = this.renderer.capabilities.getMaxAnisotropy();
+      if (this.roadMesh) {
+        this.roadMesh.visible = true;
+        this.roadMesh.position.copy(this.photoShift);
+        this.roadMesh.material = [
+          new THREE.MeshStandardMaterial({ map: asphaltTexture(false, aniso2), roughness: 0.93 }),
+          new THREE.MeshStandardMaterial({ map: asphaltTexture(true, aniso2), roughness: 0.93 }),
+        ];
+      }
+      // the sandy shoulder between tarmac and compound walls, blending into the photo
+      if (this.shoulderMesh) {
+        this.shoulderMesh.visible = true;
+        this.shoulderMesh.position.copy(this.photoShift);
+        this.shoulderMesh.material = new THREE.MeshStandardMaterial({ map: shoulderTexture(aniso2), roughness: 1, transparent: true, opacity: 0.8 });
+      }
+      // black water tanks on the plain terraces: every Indian roof has one
+      if (!this.tanks) {
+        this.tanks = new THREE.Group();
+        const tankG = new THREE.CylinderGeometry(0.6, 0.6, 1.15, 18);
+        const tankM = new THREE.MeshStandardMaterial({ color: 0x1d1d1f, roughness: 0.55 });
+        const lidM = new THREE.MeshStandardMaterial({ color: 0x2b2b2e, roughness: 0.5 });
+        const lidG = new THREE.CylinderGeometry(0.22, 0.22, 0.12, 12);
+        let k = 0;
+        for (const n of this.neighbours) {
+          if (!n.mesh.userData.treeRoof || !n.ring) continue;
+          const c = n.ring.reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(1 / n.ring.length);
+          const count = 1 + (k++ % 3 === 0 ? 1 : 0);
+          for (let j = 0; j < count; j++) {
+            const t = new THREE.Mesh(tankG, tankM);
+            t.position.set(c.x + (j ? 1.4 : 0) + ((k * 37) % 7) / 10 - 0.3, n.h + 0.58, c.z + ((k * 53) % 9) / 10 - 0.4);
+            t.castShadow = true;
+            const lid = new THREE.Mesh(lidG, lidM);
+            lid.position.set(t.position.x, n.h + 1.2, t.position.z);
+            this.tanks.add(t, lid);
+          }
+        }
+        this.world.add(this.tanks);
+      }
+      this.tanks.visible = true;
+      this.tanks.position.copy(this.photoShift);
+      // a light rim on every roof edge: buildings stand out from the ground
+      if (this.edgeLine) {
+        this.edgeLine.visible = true;
+        this.edgeLine.position.copy(this.photoShift);
+        this.edgeLine.material = PHOTO_RIM;
+      }
+    }
+    // street life on every street: OSM streets once the photo is aligned, drawn streets at once
+    if (this.roadSegs.length && (this.street !== "osm" || (sat && m))) this.ensureLife();
+    this.scene.background = realSky();
+    this.hemi.color.set(0xdde8f2);
+    this.hemi.groundColor.set(0x8d8270);
+    this.hemiBase = this.hemi.intensity = 0.75;
+    this.setSun(this.hour);
+    this.sun.shadow.intensity = 0.7;
+    if (this.scene.fog) {
+      const f = this.scene.fog as THREE.Fog;
+      f.color.set(0xdfe6ea);
+      f.near = 240;
+      f.far = 620;
+    }
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   /** Lower the walls of the open floor (1 = full height). */
@@ -910,8 +1287,9 @@ export class TwinScene {
     this.plotG.add(this.beacon);
     const front = this.P(0, -1).sub(this.P(0, 0)).normalize();
     const left = this.P(-1, 0).sub(this.P(0, 0)).normalize();
-    dim(this.P(0, 0, 0.15), this.P(W, 0, 0.15), front.clone().multiplyScalar(1.4), `Frontage ${W.toFixed(2)} m`);
-    dim(this.P(0, 0, 0.15), this.P(0, D, 0.15), left.clone().multiplyScalar(this.street === "pattern" ? 0.6 : 1.4), `Depth ${D.toFixed(2)} m`);
+    // drawn just inside the boundary: out in front they would sit on the road and read as part of the plot
+    dim(this.P(0, 0, 0.15), this.P(W, 0, 0.15), front.clone().multiplyScalar(-0.7), `Frontage ${W.toFixed(2)} m`);
+    dim(this.P(0, 0, 0.15), this.P(0, D, 0.15), left.clone().multiplyScalar(-0.7), `Depth ${D.toFixed(2)} m`);
   }
 
   /** The allowed envelope: setbacks on the ground, height cap as a glass box. */
@@ -1118,7 +1496,8 @@ export class TwinScene {
         roof.userData.stairRoof = true;
         walls.add(roof);
         // water tank + solar panels
-        const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 1.2, 20), mat(0x343a46, { roughness: 0.6 }));
+        const tr = Math.min(0.7, Math.min(r.w, r.d) / 2 - 0.08); // fits a narrow straight-stair head too
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(tr, tr, 1.2, 20), mat(0x343a46, { roughness: 0.6 }));
         tank.position.copy(this.B(r.x + r.w / 2, r.y + r.d / 2, base + 2.4 + SLAB + 0.6));
         tank.castShadow = true;
         walls.add(tank);
@@ -1269,6 +1648,13 @@ export class TwinScene {
     const low = s.elevation < 12;
     this.sun.color.set(low ? 0xffc89a : 0xfff1dc);
     this.sun.intensity = s.elevation < 0 ? 0.2 : low ? 1.6 : 2.4;
+    const k = Math.max(0, Math.min(1, (8 - s.elevation) / 12));
+    this.night?.(k);
+    // Dusk and night: the sky light fades and the whole picture darkens, so street lights and shop signs carry it.
+    if (this.hemi) this.hemi.intensity = this.hemiBase * (1 - 0.82 * k);
+    this.renderer.toneMappingExposure = 0.94 * (1 - 0.5 * k);
+    this.scene.backgroundIntensity = 1 - 0.7 * k;
+    if (this.trace?.on) this.invalidate();
     return s;
   }
 
@@ -1279,6 +1665,7 @@ export class TwinScene {
   }
 
   view(name: ViewName, dur = 1.4) {
+    this.outlooking = false;
     const top = this.buildingTop();
     const size = Math.max(this.W, this.D);
     const t = new THREE.Vector3(0, Math.min(top * 0.4, 6), 0);
@@ -1323,6 +1710,183 @@ export class TwinScene {
     this.glideTo(new THREE.Vector3(0, Math.max(this.W, this.D) * 1.55 + this.buildingTop(), -0.8), new THREE.Vector3(0, 0, 0), 4.2);
   }
 
+
+  private spin: { t0: number; dur: number; loop: boolean; mode: "orbit" | "look"; c: THREE.Vector3; r: number; h: number; a0: number; from: THREE.Vector3; fromT: THREE.Vector3 } | null = null;
+  /**
+   * 360°: "orbit" circles the whole house and its street at a three-quarter height;
+   * "look" turns on the spot (at a window, on the terrace) for a full look around.
+   * A drag, a view button or another glide stops it.
+   */
+  spin360(mode: "orbit" | "look" | null, opts: { dur?: number; loop?: boolean } = {}) {
+    if (!mode) {
+      this.spin = null;
+      return;
+    }
+    this.stopTrace();
+    this.glide = null;
+    const now = performance.now();
+    const from = this.camera.position.clone(),
+      fromT = this.controls.target.clone();
+    if (mode === "look") {
+      const v = fromT.clone().sub(from);
+      const r = Math.max(8, Math.hypot(v.x, v.z));
+      this.spin = { t0: now, dur: opts.dur ?? 16, loop: !!opts.loop, mode, c: from.clone(), r, h: (v.y / Math.max(1e-3, Math.hypot(v.x, v.z))) * r, a0: Math.atan2(v.x, v.z), from, fromT };
+    } else {
+      this.outlooking = false;
+      const top = this.buildingTop();
+      const size = Math.max(this.W, this.D);
+      const c = new THREE.Vector3(0, Math.min(top * 0.45, 5), 0);
+      const r = size * 1.05 + top * 1.25 + 8;
+      if (this.camera.fov !== 42) {
+        this.camera.fov = 42;
+        this.camera.updateProjectionMatrix();
+      }
+      // start from the side of the house the camera is on, so it never jumps
+      this.spin = { t0: now, dur: opts.dur ?? 16, loop: !!opts.loop, mode, c, r, h: top + r * 0.38, a0: Math.atan2(from.x - c.x, from.z - c.z), from, fromT };
+    }
+    this.invalidate();
+  }
+  private stepSpin() {
+    const sp = this.spin!;
+    const el = (performance.now() - sp.t0) / 1000;
+    let p = el / sp.dur;
+    if (p >= 1 && !sp.loop) {
+      p = 1;
+      this.spin = null;
+    }
+    // ease the turn in and out (linear in the middle), and blend in from wherever the camera was
+    const turn = sp.loop ? p : p < 0.08 ? (p * p) / 0.16 : p > 0.92 ? 1 - ((1 - p) * (1 - p)) / 0.16 : p;
+    const a = sp.a0 + turn * Math.PI * 2;
+    const k = Math.min(1, el / 1.6);
+    const blend = k * k * (3 - 2 * k);
+    if (sp.mode === "orbit") {
+      const pos = new THREE.Vector3(sp.c.x + sp.r * Math.sin(a), sp.h, sp.c.z + sp.r * Math.cos(a));
+      this.camera.position.lerpVectors(sp.from, pos, blend);
+      this.controls.target.lerpVectors(sp.fromT, sp.c, blend);
+    } else {
+      this.camera.position.copy(sp.c);
+      const t = new THREE.Vector3(sp.c.x + sp.r * Math.sin(a), sp.c.y + sp.h, sp.c.z + sp.r * Math.cos(a));
+      this.controls.target.copy(t);
+    }
+    this.camera.lookAt(this.controls.target);
+    this.dirty = Math.max(this.dirty, 1);
+  }
+
+  private vastuG: THREE.Mesh | null = null;
+  /** A Vastu compass on the ground: the eight zones turned to true north, with what each zone suits. */
+  setVastu(on: boolean) {
+    if (this.vastuG) {
+      this.vastuG.removeFromParent();
+      (this.vastuG.material as THREE.MeshBasicMaterial).map?.dispose();
+      this.vastuG.geometry.dispose();
+      this.vastuG = null;
+    }
+    if (!on) return;
+    const N = 1024,
+      cv = document.createElement("canvas");
+    cv.width = cv.height = N;
+    const g = cv.getContext("2d")!;
+    const c = N / 2,
+      R = N * 0.48;
+    const zones: [string, string, string, string][] = [
+      ["N", "Kubera", "Living · entry", "rgba(80,170,255,.30)"],
+      ["NE", "Ishanya", "Pooja · water", "rgba(90,220,200,.38)"],
+      ["E", "Indra", "Entry · living", "rgba(120,220,140,.30)"],
+      ["SE", "Agni", "Kitchen", "rgba(255,140,60,.38)"],
+      ["S", "Yama", "Stairs · store", "rgba(230,100,90,.28)"],
+      ["SW", "Nairutya", "Master bedroom", "rgba(200,140,90,.36)"],
+      ["W", "Varuna", "Dining · study", "rgba(150,140,230,.28)"],
+      ["NW", "Vayu", "Guest · toilet", "rgba(170,200,230,.32)"],
+    ];
+    zones.forEach(([dir, god, use, col], i) => {
+      const a0 = ((i * 45 - 22.5 - 90) * Math.PI) / 180,
+        a1 = ((i * 45 + 22.5 - 90) * Math.PI) / 180;
+      g.beginPath();
+      g.moveTo(c, c);
+      g.arc(c, c, R, a0, a1);
+      g.closePath();
+      g.fillStyle = col;
+      g.fill();
+      g.strokeStyle = "rgba(255,255,255,.75)";
+      g.lineWidth = 3;
+      g.stroke();
+      const am = (i * 45 - 90) * (Math.PI / 180);
+      const tx = c + Math.cos(am) * R * 0.78,
+        ty = c + Math.sin(am) * R * 0.78;
+      g.save();
+      g.translate(tx, ty);
+      g.textAlign = "center";
+      g.fillStyle = "#fff";
+      g.shadowColor = "rgba(0,0,0,.6)";
+      g.shadowBlur = 8;
+      g.font = "700 46px Inter, Segoe UI, sans-serif";
+      g.fillText(dir, 0, -14);
+      g.font = "500 26px Inter, Segoe UI, sans-serif";
+      g.fillText(god, 0, 18);
+      g.font = "600 24px Inter, Segoe UI, sans-serif";
+      g.fillText(use, 0, 48);
+      g.restore();
+    });
+    g.beginPath();
+    g.arc(c, c, R * 0.16, 0, Math.PI * 2);
+    g.fillStyle = "rgba(255,220,120,.4)";
+    g.fill();
+    g.fillStyle = "#fff";
+    g.font = "700 26px Inter, Segoe UI, sans-serif";
+    g.textAlign = "center";
+    g.fillText("Brahmasthan", c, c + 9);
+    g.beginPath();
+    g.arc(c, c, R, 0, Math.PI * 2);
+    g.strokeStyle = "rgba(255,255,255,.9)";
+    g.lineWidth = 6;
+    g.stroke();
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    const size = Math.max(this.W, this.D) * 1.45;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.68, depthWrite: false, depthTest: false, toneMapped: false }));
+    m.rotation.order = "YXZ";
+    m.rotation.y = (this.bearing * Math.PI) / 180;
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = 0.12;
+    m.renderOrder = 50;
+    this.scene.add(m);
+    this.vastuG = m;
+  }
+
+  private outlooking = false;
+  /**
+   * What the family will see from home: stand just outside a window (or on the
+   * terrace) at eye height and look out at the real street, at any hour.
+   */
+  outlook(name: "front" | "rear" | "terrace" | null, dur = 2.4) {
+    this.outlooking = !!name;
+    if (!name) return this.view("aerial");
+    const homes = this.floors.filter((f) => f.floor.use === "home");
+    const fp = homes.find((f) => f.floor.level === 1) ?? homes[0] ?? this.floors[0];
+    if (!fp) return;
+    let w = 0,
+      d = 0;
+    for (const f of this.floors) for (const r of f.floor.rooms) {
+      w = Math.max(w, r.x + r.w);
+      d = Math.max(d, r.y + r.d);
+    }
+    const roof = this.floors.find((f) => f.floor.use === "terrace");
+    const terraceEye = (roof ? roof.base : this.buildingTop()) + 1.6;
+    const eye = fp.base + 1.5;
+    const [pos, look] =
+      name === "front"
+        ? [this.B(w * 0.5, -0.7, eye), this.B(w * 0.5, -30, eye - 1.2)]
+        : name === "rear"
+          ? [this.B(w * 0.5, d + 0.7, eye), this.B(w * 0.5, d + 30, eye - 1.2)]
+          : [this.B(w * 0.5, 0.9, terraceEye), this.B(w * 0.5, -40, terraceEye - 3.5)];
+    if (this.camera.fov !== 64) {
+      this.camera.fov = 64;
+      this.camera.updateProjectionMatrix();
+    }
+    this.glideTo(pos, look, dur);
+  }
+
   /** Walk into a room: eye level, looking along its longest side. */
   dive(level: number, roomId: string) {
     const fp = this.floors.find((f) => f.floor.level === level);
@@ -1336,6 +1900,7 @@ export class TwinScene {
   }
 
   private glideTo(pos: THREE.Vector3, look: THREE.Vector3, dur: number) {
+    this.spin = null;
     this.glide = { from: this.camera.position.clone(), to: pos, lf: this.controls.target.clone(), lt: look, t0: performance.now(), dur };
   }
 
@@ -1472,6 +2037,7 @@ export class TwinScene {
     this.controls.dispose();
     this.composer?.dispose();
     this.renderer.dispose();
+    this.trace?.dispose();
     this.labelLayer.innerHTML = "";
   }
 }

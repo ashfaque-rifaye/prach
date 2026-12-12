@@ -1,10 +1,10 @@
 import { BudgetError } from "@/lib/ai/meter";
-import { chirpStt, chirpTts, voiceReady } from "@/lib/ai/voice";
+import { chirpStt, chirpTts, geminiTts, voiceReady } from "@/lib/ai/voice";
 
 /**
  * Voice for the Prach guide.
  * GET                         → { ready }
- * POST ?op=tts  {text, lang}  → audio/mpeg (Chirp 3 HD)
+ * POST ?op=tts  {text, lang}  → audio/mpeg (guide: Chirp 3 HD Aoede at 0.97, like Jugnu; film styles: Gemini TTS)
  * POST ?op=stt  <audio bytes> → { transcript, language } (Chirp 3)
  */
 export const maxDuration = 40;
@@ -24,9 +24,21 @@ export async function POST(req: Request) {
   const op = new URL(req.url).searchParams.get("op");
   try {
     if (op === "tts") {
-      const { text, lang } = (await req.json().catch(() => ({}))) as { text?: string; lang?: string };
+      const { text, lang, style, voice, rate } = (await req.json().catch(() => ({}))) as { text?: string; lang?: string; style?: string; voice?: string; rate?: number };
       if (!text?.trim()) return Response.json({ error: "No text" }, { status: 400 });
-      const audio = await chirpTts(text, lang && /^[a-z]{2}-IN$/.test(lang) ? lang : "en-IN");
+      const l = lang && /^[a-z]{2}-IN$/.test(lang) ? lang : "en-IN";
+      // The in-app guide speaks like Jugnu's assistant: Chirp 3 HD "Aoede", en-IN, rate 0.97
+      // (Gemini's voice only as a fallback). Film narration ("narrator"/"launch") keeps Gemini TTS.
+      const film = style === "narrator" || style === "launch";
+      const audio = film
+        ? await geminiTts(text, l, style, { voice, rate }).catch((e) => {
+            if (e instanceof BudgetError) throw e;
+            return chirpTts(text, l);
+          })
+        : await chirpTts(text, l).catch((e) => {
+            if (e instanceof BudgetError) throw e;
+            return geminiTts(text, l, "guide", {});
+          });
       return new Response(new Uint8Array(audio), { headers: { "content-type": "audio/mpeg", "cache-control": "no-store" } });
     }
     if (op === "stt") {

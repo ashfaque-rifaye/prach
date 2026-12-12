@@ -19,16 +19,16 @@ export interface Cue {
 }
 
 export const CUES: Cue[] = [
-  { step: "frame", target: "steps", icon: "logo", title: "Seven steps, address to permit", body: "Pin, frame, read the site, plan, see it in 3D, check every rule, file. This sample plot in Velachery is already loaded so you can try each one." },
+  { step: "frame", target: "steps", icon: "logo", title: "Seven steps, address to permit", body: "Pin, frame, read the site, plan, see it in 3D, check every rule, file. A sample plot is already loaded so you can try each one; at the end you start your own." },
   { step: "frame", target: "map", icon: "frame", title: "This orange frame is the plot", body: "It sits on the pin you dropped. Drag a white corner onto a boundary stone, or drag inside the frame to slide it. It will not fold or collapse." },
-  { step: "frame", target: "area", icon: "frame", title: "Area updates as you move it", body: "Side lengths and area in sq ft, sq m, grounds and cents. Type the patta / FMB dimensions if you have them." },
+  { step: "frame", target: "area", icon: "frame", title: "Area updates as you move it", body: "Side lengths and area in sq ft, sq m, grounds and cents. Type the dimensions from the land record (patta / khasra map) if you have them." },
   { step: "frame", target: "geo", icon: "pin", title: "Every corner is geo-referenced", body: "Latitude and longitude for the pin, the centre and all four corners, ready for the survey sketch." },
-  { step: "frame", target: "records", icon: "submit", title: "Survey number and owner", body: "Prach reads the survey and village for this point from TNGIS, then opens the patta record so the owner can be confirmed." },
+  { step: "frame", target: "records", icon: "submit", title: "Survey number and owner", body: "Prach reads the survey (khasra) number and village for this point from the state land map, TNGIS in Tamil Nadu or MP Bhulekh in Madhya Pradesh, then opens the land record so the owner can be confirmed." },
   { step: "frame", target: "confirm", icon: "rules", title: "The customer confirms the plot", body: "One tick records that the owner agreed to this boundary before anything is designed." },
   { step: "site", target: "canvas", icon: "site", title: "What 100 m around allows", body: "Real streets and neighbours. The green box is exactly the volume the rules let you build on this plot." },
-  { step: "plan", target: "canvas", icon: "plan", title: "Plans that already fit", body: "Generated to the rules for this plot. Edit walls here, ask the AI for another layout, or upload your architect's drawing." },
+  { step: "plan", target: "canvas", icon: "plan", title: "Plans that already fit", body: "Generated to the rules for this plot. Drag walls or whole rooms, type sizes, add a pooja or a toilet, or just tell the AI: “make bedroom 1 bigger”. Undo any time." },
   { step: "plan", target: "upload", icon: "upload", title: "Already have a drawing?", body: "Photo, PDF or CAD. AI reads the rooms and the scale; you check each box." },
-  { step: "twin", target: "canvas", icon: "twin", title: "Roof-off 3D twin", body: "Every room on its real street. Hover a room for its size, pick a floor, play the build month by month." },
+  { step: "twin", target: "canvas", icon: "twin", title: "Roof-off 3D twin", body: "Every room on its real street. Pick a floor to lift the roof off, stand at a window and play a day at home. Rest the camera and it turns into a photo-quality render." },
   { step: "rules", target: "score", icon: "fix", title: "Every rule, with the fix", body: "What you can, what you cannot and what to do instead. Fix all applies every safe fix in one go." },
   { step: "submit", target: "canvas", icon: "authority", title: "File with the right office", body: "Form, drawings, documents and fees for GCC, CMDA, DTCP or Indore IMC, then track the officer's review live." },
   { step: "submit", target: "orb", icon: "ask", title: "Ask Prach anytime", body: "Tap the orb and speak or type. It explains rules, drafts new layouts and walks you through each step." },

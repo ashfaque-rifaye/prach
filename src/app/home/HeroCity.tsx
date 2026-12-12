@@ -62,7 +62,7 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
       ? [["status", "loading the street…"]]
       : phase === 0
         ? [
-            ["lat · long", `${s.pin.lat.toFixed(5)}° N · ${s.pin.lng.toFixed(5)}° E`],
+            ["latitude", `${s.pin.lat.toFixed(5)}° N · long ${s.pin.lng.toFixed(5)}° E`],
             ["road", `${s.proposal.roadWidthM.toFixed(1)} m · ${s.road?.name ?? "residential"}`],
             ["frontage", `${s.proposal.plotWidthM.toFixed(1)} m · row plot, party walls both sides`],
             ["plot", `${s.proposal.plotWidthM.toFixed(1)} × ${s.proposal.plotDepthM.toFixed(1)} m · ${Math.round(d.measure.areaSqft).toLocaleString("en-IN")} sq ft`],
@@ -174,32 +174,42 @@ export function HeroCity({ sample }: { sample: Sample | null }) {
           </AnimatePresence>
         </div>
 
-        {/* HUD readouts: hairlines, mono type, no card */}
-        <div data-occlude className="absolute bottom-20 right-6 hidden w-[min(340px,calc(100%-48px))] sm:right-14 md:block">
-          <div className="rounded-2xl border border-white/70 bg-[rgba(252,246,236,.84)] py-3 pl-4 pr-4 shadow-[0_18px_40px_-18px_rgba(60,35,15,.45)] backdrop-blur-md" style={{ borderLeft: `3px solid ${P.c[0]}` }}>
-            <p className="font-mono text-[10px] uppercase tracking-[0.22em]" style={{ color: P.c[0] }}>model readout</p>
-            {reads.map(([k, v], i) => (
-              <motion.div key={P.key + k} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.05 * i }} className="mt-2 flex items-baseline justify-between gap-4 border-b border-dashed border-[#1f160e]/15 pb-1.5">
-                <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#6e5c4a]">{k}</span>
-                <span className="truncate text-right font-mono text-[12.5px] font-semibold text-[#1f160e]">{v}</span>
-              </motion.div>
-            ))}
-            {legend.length > 0 && (
-              <ol className="mt-3 space-y-2">
-                {[...legend].sort((a, b) => (a.status === b.status ? a.n - b.n : a.status === "fail" ? -1 : b.status === "fail" ? 1 : a.status === "review" ? -1 : 1)).filter((p) => p.status !== "pass").slice(0, 3).map((p, i) => (
-                  <motion.li key={p.id} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.25 + 0.06 * i }} className="flex items-start gap-2.5">
-                    <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10.5px] font-bold text-white ${p.status === "fail" ? "bg-[#d63c52]" : p.status === "review" ? "bg-[#c98a17]" : "bg-[#2f9e6f]"}`}>{p.n}</span>
-                    <span className="min-w-0 leading-tight">
-                      <span className="block text-[12.5px] font-semibold text-[#1f160e]">
-                        {p.title} <span className={`ml-1 font-mono text-[10px] uppercase tracking-[0.12em] ${p.status === "fail" ? "text-[#d63c52]" : p.status === "review" ? "text-[#b07a10]" : "text-[#23875c]"}`}>{p.status === "review" ? "confirm" : p.status}</span>
-                      </span>
-                      {p.check && <span className="mt-0.5 block text-[11px] leading-snug text-[#5b4a3a]">{p.status === "fail" ? fixFor(p.id) : confirmFor(p.id)}</span>}
-                    </span>
-                  </motion.li>
-                ))}
-              </ol>
-            )}
+        {/* readouts: big figures set straight on the scene, no card */}
+        <div className="pointer-events-none absolute bottom-0 right-0 hidden h-[80%] w-[50%] bg-[radial-gradient(75%_75%_at_100%_100%,rgba(244,235,220,.97),rgba(244,235,220,.8)_40%,rgba(244,235,220,.35)_62%,transparent_80%)] md:block" />
+        <div data-occlude className="absolute bottom-24 right-14 hidden w-[min(380px,34vw)] md:block">
+          <p className="flex items-center justify-end gap-2 font-mono text-[10.5px] uppercase tracking-[0.24em]" style={{ color: P.c[0] }}>
+            <span className="h-px w-10" style={{ background: P.c[0] }} /> live readout
+          </p>
+          <div className="mt-3 space-y-3 text-right">
+            {reads.map(([k, v], i) => {
+              const [big, ...rest] = String(v).split(" · ");
+              return (
+                <motion.div key={P.key + k} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.06 * i, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}>
+                  <p className="font-serif text-[clamp(26px,2.4vw,34px)] leading-[0.95] whitespace-nowrap tracking-[-0.01em] text-[#140d07] [text-shadow:0_0_18px_rgba(244,235,220,.9)]">{big}</p>
+                  <p className="mt-1 font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#5b4a3a]">
+                    {k}
+                    {rest.length ? ` · ${rest.join(" · ")}` : ""}
+                  </p>
+                </motion.div>
+              );
+            })}
           </div>
+          {legend.length > 0 && (
+            <ol className="mt-5 space-y-2.5 border-t border-[#1f160e]/15 pt-4">
+              {[...legend].sort((a, b) => (a.status === b.status ? a.n - b.n : a.status === "fail" ? -1 : b.status === "fail" ? 1 : a.status === "review" ? -1 : 1)).filter((p) => p.status !== "pass").slice(0, 3).map((p, i) => (
+                <motion.li key={p.id} initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.25 + 0.06 * i }} className="flex items-start justify-end gap-2.5 text-right">
+                  <span className="min-w-0 leading-tight">
+                    <span className="block text-[14px] font-semibold text-[#1f160e]">
+                      <span className={`mr-1.5 font-mono text-[10px] uppercase tracking-[0.12em] ${p.status === "fail" ? "text-[#d63c52]" : "text-[#b07a10]"}`}>{p.status === "review" ? "confirm" : p.status}</span>
+                      {p.title}
+                    </span>
+                    {p.check && <span className="mt-0.5 block text-[11.5px] leading-snug text-[#5b4a3a]">{p.status === "fail" ? fixFor(p.id) : confirmFor(p.id)}</span>}
+                  </span>
+                  <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10.5px] font-bold text-white ${p.status === "fail" ? "bg-[#d63c52]" : "bg-[#c98a17]"}`}>{p.n}</span>
+                </motion.li>
+              ))}
+            </ol>
+          )}
         </div>
 
         {/* scrubber timeline */}

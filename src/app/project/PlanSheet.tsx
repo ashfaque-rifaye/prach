@@ -40,6 +40,7 @@ export function FloorSvg({
   className = "",
   overlay,
   svgRef,
+  changed,
 }: {
   plan: Plan;
   floor: Floor;
@@ -50,6 +51,8 @@ export function FloorSvg({
   className?: string;
   overlay?: ReactNode;
   svgRef?: Ref<SVGSVGElement>;
+  /** Rooms that differ from the previous plan: drawn with an orange halo and a tag. */
+  changed?: Map<string, "new" | "moved" | "resized" | "renamed">;
 }) {
   const pad = compact ? 0.4 : 2.2;
   const W = plan.w,
@@ -92,7 +95,44 @@ export function FloorSvg({
           );
         })}
       {/* doors: a gap + swing arc */}
-      {floor.doors.map((d, i) => {
+      {/* changed since the last plan */}
+      {changed &&
+        floor.rooms
+          .filter((r) => changed.has(r.id))
+          .map((r) => (
+            <g key={`ch${r.id}`} pointerEvents="none">
+              <rect x={r.x + 0.08} y={Y(r.y + r.d) + 0.08} width={Math.max(0, r.w - 0.16)} height={Math.max(0, r.d - 0.16)} fill="#e8743b" fillOpacity={0.13} stroke="#e8743b" strokeWidth={0.1} strokeDasharray="0.32 0.16">
+                <animate attributeName="stroke-dashoffset" from="0" to="0.96" dur="1.2s" repeatCount="indefinite" />
+              </rect>
+              {!compact && r.w > 1.2 && (
+                <g transform={`translate(${r.x + 0.18} ${Y(r.y + r.d) + 0.18})`}>
+                  <rect width={changed.get(r.id)!.length * 0.2 + 0.3} height={0.42} rx={0.21} fill="#e8743b" />
+                  <text x={0.15} y={0.3} fontSize={0.26} fontWeight={700} fill="#fff">{changed.get(r.id)!.toUpperCase()}</text>
+                </g>
+              )}
+            </g>
+          ))}
+      {/* windows: three thin lines across the wall */}
+      {(floor.windows ?? []).map((w, i) => {
+        const horiz = Math.abs(w.y1 - w.y2) < 0.01;
+        const o = compact ? 0.05 : 0.08;
+        return horiz ? (
+          <g key={`w${i}`} stroke="#3f8fd2" strokeWidth={compact ? 0.04 : 0.05}>
+            <line x1={w.x1} y1={Y(w.y1)} x2={w.x2} y2={Y(w.y2)} stroke="#fbf8f2" strokeWidth={compact ? 0.14 : 0.2} />
+            <line x1={w.x1} y1={Y(w.y1) - o} x2={w.x2} y2={Y(w.y2) - o} />
+            <line x1={w.x1} y1={Y(w.y1)} x2={w.x2} y2={Y(w.y2)} />
+            <line x1={w.x1} y1={Y(w.y1) + o} x2={w.x2} y2={Y(w.y2) + o} />
+          </g>
+        ) : (
+          <g key={`w${i}`} stroke="#3f8fd2" strokeWidth={compact ? 0.04 : 0.05}>
+            <line x1={w.x1} y1={Y(w.y1)} x2={w.x2} y2={Y(w.y2)} stroke="#fbf8f2" strokeWidth={compact ? 0.14 : 0.2} />
+            <line x1={w.x1 - o} y1={Y(w.y1)} x2={w.x2 - o} y2={Y(w.y2)} />
+            <line x1={w.x1} y1={Y(w.y1)} x2={w.x2} y2={Y(w.y2)} />
+            <line x1={w.x1 + o} y1={Y(w.y1)} x2={w.x2 + o} y2={Y(w.y2)} />
+          </g>
+        );
+      })}
+      {[...floor.doors, ...(floor.extraDoors ?? [])].map((d, i) => {
         const horiz = Math.abs(d.y1 - d.y2) < 0.01;
         const len = Math.hypot(d.x2 - d.x1, d.y2 - d.y1);
         if (horiz) {

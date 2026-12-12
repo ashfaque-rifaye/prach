@@ -282,8 +282,10 @@ export function checkRooms(plan: Plan, region: Region, floorHeightM: number, ope
         push(`${r.name}: size`, a >= wcMin - 1e-6 && short >= wcW - 1e-6, `${r.w.toFixed(2)} × ${r.d.toFixed(2)} m · ${m2(a)}`, `≥ ${wcMin} sq m and ≥ ${wcW} m wide (bath + WC)`, "Grow the toilet into the next room.", { needW: wcW, needArea: wcMin });
         if (!touchesOpenAir(r, f, plan.w, plan.d)) push(`${r.name}: ventilation`, false, "No outside wall", "A ventilator to open air or a duct", "Add a ventilation shaft (duct) above the toilet.", undefined, true);
       } else if (r.kind === "stair") {
-        const run = Math.min(r.w, r.d) / 2;
-        push(`${r.name}: flight width`, run >= 1.0 - 1e-6, `${run.toFixed(2)} m per flight`, "≥ 1.0 m per flight", "Widen the stair core to 2.0 m or more.", undefined, false, RULES.nbc_rooms);
+        // A long thin stair is one straight flight; a squarer core is a dog-leg (two flights side by side).
+        const straight = Math.max(r.w, r.d) / Math.min(r.w, r.d) >= 2.5;
+        const run = straight ? Math.min(r.w, r.d) : Math.min(r.w, r.d) / 2;
+        push(`${r.name}: flight width`, run >= 1.0 - 1e-6, `${run.toFixed(2)} m ${straight ? "straight flight" : "per flight"}`, "≥ 1.0 m per flight", straight ? "Widen the stair to 1.0 m or more." : "Widen the stair core to 2.0 m or more.", undefined, false, RULES.nbc_rooms);
       }
     }
     if (f.use === "home" && region === "indore" && !bigOne && f.rooms.some((r) => HABITABLE.includes(r.kind)))

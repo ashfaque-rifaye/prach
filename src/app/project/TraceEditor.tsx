@@ -4,6 +4,10 @@ import { AiMark } from "@/components/AiMark";
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, FileImage, Loader2, Plus, Ruler, Sparkles, Square, Trash2, X } from "lucide-react";
 import { autoDoors, KIND_LABEL, type Floor, type Plan, type Room, type RoomKind } from "@/lib/project/plan";
+
+let roomSeq = 0;
+/** Ids for rooms drawn by hand (unique within the page). */
+const nextRoomId = () => `r${(++roomSeq).toString(36)}-${performance.now().toFixed(0)}`;
 import { ROOM_FILL } from "./PlanSheet";
 
 /**
@@ -227,7 +231,7 @@ export function TraceEditor({ onClose, onDone }: { onClose: () => void; onDone: 
                 const big = Math.abs(drag.a.x - drag.b.x) > 8 && Math.abs(drag.a.y - drag.b.y) > 8;
                 if (big) {
                   const n = floor.rooms.filter((r) => r.kind === kind).length + 1;
-                  const id = `r${Date.now()}`;
+                  const id = nextRoomId();
                   setFloor({ ...floor, rooms: [...floor.rooms, { id, kind, name: kind === "bedroom" ? `Bedroom ${n}` : n > 1 ? `${KIND_LABEL[kind]} ${n}` : KIND_LABEL[kind], a: drag.a, b: drag.b }] });
                   setSel(id);
                 }

@@ -20,6 +20,8 @@ export interface ProjectState {
   owner: string;
   confirmed: boolean;
   road: { widthM: number; name?: string; kind: string; source: string } | null;
+  /** A point on the near edge of the road, and the direction pointing into the road: the frame never crosses it. */
+  roadEdge?: { at: LatLng; bearing: number } | null;
   proposal: Proposal;
   form: BuildingForm;
   program: Program;
@@ -52,6 +54,18 @@ export function plotCorners(site: SiteRead, widthM: number, depthM: number): Plo
   return frameFromRect(c, site.plot.bearing, widthM, depthM);
 }
 
+/** Slide a frame straight back from the road until no corner is past the road's near edge. */
+export function keepOffRoad(c: PlotFrame["corners"], edge: ProjectState["roadEdge"]): PlotFrame["corners"] {
+  if (!edge) return c;
+  const r = (edge.bearing * Math.PI) / 180;
+  const M = 111_320,
+    k = Math.cos((edge.at.lat * Math.PI) / 180);
+  // how far each corner is past the edge, measured towards the road
+  const past = Math.max(...c.map((p) => ((p.lng - edge.at.lng) * M * k) * Math.sin(r) + (p.lat - edge.at.lat) * M * Math.cos(r)));
+  if (past <= 0.05) return c;
+  return c.map((p) => local(p, edge.bearing, 0, -past)) as PlotFrame["corners"];
+}
+
 export function initialProject(opts: {
   place?: Place;
   address: string;
@@ -65,7 +79,11 @@ export function initialProject(opts: {
   // Centre the frame on the pin (what the user saw on the photo), aligned to the road;
   // OSM footprints in Indian cities are often a few metres off the imagery.
   // Samples carry the bearing traced from the photo, so the frame lands on the plot.
-  const corners = frameFromRect(opts.pin, place?.bearing ?? site.plot.bearing, widthM, depthM);
+  const bearing = place?.bearing ?? site.plot.bearing;
+  // The road's near edge, read from the map. Samples were traced on the photo, so they keep their frame;
+  // a freshly pinned plot is pushed back off the road if the pin sat too close to it.
+  const roadEdge = !place && site.road ? { at: local(opts.pin, site.road.bearing, 0, Math.max(0, site.road.distM - site.road.widthM / 2)), bearing: site.road.bearing } : null;
+  const corners = keepOffRoad(frameFromRect(opts.pin, bearing, widthM, depthM), roadEdge);
   const program: Program = place?.program ?? { bhk: 2, storeys: 2, stilt: false, unitsPerFloor: 1, stairHead: true };
   const roadW = site.road?.widthM ?? 7.2;
   const base: Proposal = {
@@ -96,6 +114,7 @@ export function initialProject(opts: {
     owner: place?.owner ?? "",
     confirmed: false,
     road: site.road ? { widthM: site.road.widthM, name: site.road.name, kind: site.road.kind, source: site.road.widthSource } : null,
+    roadEdge,
     proposal: capped,
     form: place?.form ?? "detached",
     program,

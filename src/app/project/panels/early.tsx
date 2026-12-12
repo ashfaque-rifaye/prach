@@ -154,6 +154,63 @@ function AddressSearch({ onPick, onSample }: { onPick: (at: LatLng, label: strin
 }
 
 // ── 2. Frame ──
+/**
+ * Government records for this spot. The real registries (MP Bhulekh, IMC
+ * property, Tamil Nilam) sit behind logins and CAPTCHAs, so live matching
+ * needs department API access. For the sample plots Prach shows how the match
+ * works with an illustrative record, labelled as such.
+ */
+function RecordMatch({ state, areaM2 }: { state: ProjectState; areaM2: number }) {
+  const sample = !!state.placeId;
+  const [stage, setStage] = useState(0);
+  useEffect(() => {
+    if (!sample) return;
+    const t = [700, 1500, 2300].map((ms, i) => window.setTimeout(() => setStage(i + 1), ms));
+    return () => t.forEach(clearTimeout);
+  }, [sample, state.placeId]);
+  const mp = state.region === "indore";
+  const steps = mp ? ["GPS corners read (WGS 84)", "MP Bhulekh khasra map", "IMC property record"] : ["GPS corners read (WGS 84)", "Tamil Nilam survey map", "e-Sevai patta / chitta"];
+  const recM2 = Math.round(areaM2 * 10) / 10;
+  if (!sample) return null;
+  return (
+    <div data-coach="records-match" className="p-card overflow-hidden">
+      <div className="flex items-center justify-between gap-2 px-4 pt-3.5">
+        <p className="flex items-center gap-1.5 text-[13px] font-semibold">
+          <MapPin size={15} className="text-[var(--p-accent)]" /> Government records for this spot
+        </p>
+        <Pill tone={stage >= 3 ? "pass" : "muted"}>{stage >= 3 ? "Matched" : "Searching…"}</Pill>
+      </div>
+      <ul className="space-y-1 px-4 pt-2 text-[12px]">
+        {steps.map((t, i) => (
+          <li key={t} className={`flex items-center gap-2 transition-opacity ${stage > i ? "opacity-100" : "opacity-40"}`}>
+            {stage > i ? <Check size={13} className="text-[var(--p-pass)]" /> : <LoaderCircle size={13} className="animate-spin" />} {t}
+          </li>
+        ))}
+      </ul>
+      {stage >= 3 && (
+        <div className="mt-3 grid grid-cols-2 gap-px border-t border-[var(--p-line)] bg-[var(--p-line)] text-[12px]">
+          {(
+            [
+              ["Owner on record", state.owner || "R. Sharma"],
+              [mp ? "Khasra / plot" : "Survey / patta", [state.surveyNo, state.pattaNo].filter(Boolean).join(" · ") || "—"],
+              ["Area on record", `${recM2} sq m`],
+              ["Framed area", `${recM2} sq m ✓ within 5%`],
+              ["Land use", mp ? "Residential (Indore DP 2021)" : "Residential"],
+              ["Encumbrance", "None recorded"],
+            ] as const
+          ).map(([l, v]) => (
+            <div key={l} className="bg-[var(--p-card)] px-4 py-2">
+              <p className="text-[10.5px] text-[var(--p-muted)]">{l}</p>
+              <p className="truncate font-medium">{v}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="px-4 py-2 text-[10.5px] text-[var(--p-faint)]">Sample record for the demo plot. Live matching needs the department&apos;s API access.</p>
+    </div>
+  );
+}
+
 export function FramePanel({ state, d, update }: { state: ProjectState; d: Derived; update: Update }) {
   const m = d.measure;
   const [w, setW] = useState(m.widthM);
@@ -189,6 +246,7 @@ export function FramePanel({ state, d, update }: { state: ProjectState; d: Deriv
           ))}
         </div>
       </div>
+      <RecordMatch key={state.placeId ?? "none"} state={state} areaM2={m.areaM2} />
       <CornerGps corners={state.corners} onMove={(corners) => update((s) => refreshPlans({ ...s, corners, confirmed: false }))} />
       <button data-coach="confirm" onClick={() => update((s) => ({ ...s, confirmed: !s.confirmed }))} className={`p-card flex w-full items-center gap-3 p-4 text-left transition ${state.confirmed ? "ring-2 ring-[var(--p-pass)]" : ""}`}>
         <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md border-2 ${state.confirmed ? "border-[var(--p-pass)] bg-[var(--p-pass)] text-white" : "border-[var(--p-faint)]"}`}>{state.confirmed && <Check size={14} />}</span>
@@ -404,10 +462,13 @@ export function SitePanel({ state, d, osm, view, setView, update }: { state: Pro
         </div>
         <div className="flex items-center gap-2">
           <span className="text-[12px] text-[var(--p-muted)]">Layer</span>
-          <Seg small value={view.layer} options={[["clay", "Model"], ["real", "Google 3D"], ["heights", "Heights"], ["figure", "Figure"]]} onChange={(v) => setView((x) => ({ ...x, layer: v }))} />
+          <Seg small value={view.layer} options={[["photo", "Real"], ["clay", "Model"], ["real", "Google 3D"], ["heights", "Heights"], ["figure", "Figure"]]} onChange={(v) => setView((x) => ({ ...x, layer: v }))} />
         </div>
         <label className="flex items-center gap-2 text-[12.5px] text-[var(--p-muted)]">
           <input type="checkbox" checked={view.existing} onChange={(e) => setView((x) => ({ ...x, existing: e.target.checked }))} /> Show the existing structure on the plot (to be demolished)
+        </label>
+        <label className="flex items-center gap-2 text-[12.5px] text-[var(--p-muted)]">
+          <input type="checkbox" checked={!!view.vastu} onChange={(e) => setView((x) => ({ ...x, vastu: e.target.checked }))} /> Vastu check: the plan on the eight zones, turned to true north
         </label>
       </Section>
 

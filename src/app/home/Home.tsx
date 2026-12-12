@@ -6,12 +6,12 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { motion } from "motion/react";
 import { ArrowRight, ArrowUpRight, MapPin, ShieldCheck, Sparkles } from "lucide-react";
-import { PLACES } from "@/lib/project/places";
 import { AsBuiltWatch } from "@/components/AsBuiltWatch";
 import { StoryReel } from "./StoryReel";
 import { HeroFilm } from "./HeroFilm";
 import { DataStory } from "./DataStory";
 import { Integrations } from "./Integrations";
+import { DashboardTeaser, useStartHref } from "./DashboardTeaser";
 import { Welcome, useIntroDone } from "./Welcome";
 import { useSample } from "./useSample";
 
@@ -32,6 +32,8 @@ export default function Home() {
   const indore = useSample("indore");
   // The 3D waits for the welcome to finish, so the intro never stutters.
   const introDone = useIntroDone();
+  // projects live behind an account: signed out, "Start a project" goes to sign-up
+  const start = useStartHref();
   return (
     <div className="proj relative -mb-36 -mt-[max(18px,env(safe-area-inset-top))] ml-[calc(50%-50vw)] w-screen overflow-x-clip">
       {/* nav */}
@@ -43,7 +45,7 @@ export default function Home() {
           </Link>
           {[
             ["#story", "How it works"],
-            ["#places", "Places"],
+            ["#dashboard", "Dashboard"],
             ["/authority", "Officer desk"],
             ["/inspect", "As-built check"],
             ["/rules", "Rules"],
@@ -56,7 +58,7 @@ export default function Home() {
             ▶ Watch the demo
           </button>
           <UserChip />
-          <Link href="/project?new=1" className="p-btn p-btn-primary h-9 px-4 text-[13px]">
+          <Link href={start} className="p-btn p-btn-primary h-9 px-4 text-[13px]">
             Start a project <ArrowRight size={14} />
           </Link>
         </nav>
@@ -80,43 +82,7 @@ export default function Home() {
 
       <StoryReel sample={indore} />
 
-      {/* places */}
-      <section id="places" className="px-4 py-20 md:px-10">
-        <div className="mx-auto max-w-[1100px]">
-          <motion.div {...rise} className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="p-kicker">Madhya Pradesh first · Tamil Nadu too</p>
-              <h2 className="mt-2 font-serif text-[40px] leading-none sm:text-[52px]">Open a project</h2>
-            </div>
-            <p className="max-w-[46ch] text-[14px] text-[var(--p-muted)]">Real streets from the satellite photo and OpenStreetMap; plots, owners and survey numbers are samples. Two states, four approval routes: IMC fast-track and regular in Indore, CMDA and self-certified in Chennai.</p>
-          </motion.div>
-          <div className="-mx-4 mt-8 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:px-0 sm:pb-0 xl:grid-cols-4">
-            {PLACES.map((p, k) => (
-              <motion.div key={p.id} {...rise} transition={{ ...rise.transition, delay: k * 0.08 }} className="w-[84%] shrink-0 snap-center sm:w-auto">
-                <Link href={`/project?place=${p.id}&step=3d`} className="group block h-full overflow-hidden rounded-[26px] bg-[var(--p-card)] shadow-[0_24px_60px_-30px_rgba(60,40,20,.5)] ring-1 ring-black/5">
-                  <div className="relative aspect-[4/3] overflow-hidden">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={p.photo} alt={`AI photoreal of the ${p.area} sample project`} className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.06]" />
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {p.photo.endsWith("-34.jpg") && <img src={p.hover ?? `/media/project/${p.id}-top.jpg`} alt="" className="absolute inset-0 h-full w-full object-cover opacity-0 transition duration-700 group-hover:opacity-100" />}
-                    <span className={`absolute left-3 top-3 rounded-full px-3 py-1 text-[11px] font-semibold ${p.region === "indore" ? "bg-[#e8501e] text-white shadow-[0_6px_16px_-6px_rgba(232,80,30,.7)]" : "hero-glass"}`}>{p.region === "indore" ? "Madhya Pradesh" : "Tamil Nadu"}</span>
-                    {!p.photo.endsWith("-34.jpg") && <span className="hero-glass absolute bottom-3 left-3 rounded-full px-2.5 py-1 text-[10.5px] font-semibold">3D model · photoreal on request</span>}
-                  </div>
-                  <div className="p-5">
-                    <p className="p-kicker">{p.area}</p>
-                    <p className="mt-1 text-[18px] font-semibold tracking-tight">{p.title}</p>
-                    <p className="mt-1 text-[13px] leading-snug text-[var(--p-muted)]">{p.brief}</p>
-                    <p className="mt-3 flex items-center justify-between text-[12.5px] font-semibold">
-                      {p.route}
-                      <ArrowUpRight size={16} className="transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                    </p>
-                  </div>
-                </Link>
-              </motion.div>
-            ))}
-          </div>
-        </div>
-      </section>
+      <DashboardTeaser />
 
       {/* both sides */}
       <section className="px-4 py-12 md:px-10">
@@ -129,7 +95,7 @@ export default function Home() {
               <span className="grid h-16 w-16 place-items-center rounded-2xl bg-[#f6f1e8]/95 shadow-[0_8px_24px_-10px_rgba(0,0,0,.5)] ring-1 ring-white/40"><Icon3D name="owners" size={50} /></span>
               <h3 className="mt-16 font-serif text-[36px] leading-none">For owners & architects</h3>
               <p className="mt-2 max-w-[40ch] text-[14px] opacity-85">Frame, plan, see it in 3D, fix every rule before filing, and track the file to the permit.</p>
-              <Link href="/project?new=1" className="p-btn mt-5 h-10 bg-white/90 text-[13px]">
+              <Link href={start} className="p-btn mt-5 h-10 bg-white/90 text-[13px]">
                 Start a project <ArrowRight size={14} />
               </Link>
             </div>
@@ -193,7 +159,7 @@ export default function Home() {
                 <Logo size={44} /> Prach
               </p>
               <p className="mt-2 max-w-[40ch] text-[13px] opacity-70">From an address to a building permit, and proof it was built that way.</p>
-              <Link href="/project?new=1" className="p-btn p-btn-accent mt-5 h-10 text-[13px]">
+              <Link href={start} className="p-btn p-btn-accent mt-5 h-10 text-[13px]">
                 Start a project <ArrowRight size={14} />
               </Link>
             </div>

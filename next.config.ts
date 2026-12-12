@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   devIndicators: { position: "bottom-right" },
   partialPrefetching: true,
   turbopack: {
+    // Live photo mode: see src/lib/shims/three-webgpu.mjs. Remove when three is r188 or later.
+    resolveAlias: { "three/webgpu": "./src/lib/shims/three-webgpu.mjs" },
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],

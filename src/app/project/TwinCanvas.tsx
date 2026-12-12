@@ -12,6 +12,8 @@ export interface TwinHandle {
   view: (v: ViewName) => void;
   flyIn: () => void;
   dive: (level: number, roomId: string) => void;
+  outlook: (name: "front" | "rear" | "terrace" | null) => void;
+  spin360: (mode: "orbit" | "look" | null, opts?: { dur?: number; loop?: boolean }) => void;
   snapshot: () => string | null;
   stills: (names: ViewName[], width?: number, opts?: { depth?: boolean }) => Record<string, string>;
   totalMonths: () => number;
@@ -34,8 +36,11 @@ export interface TwinProps {
   hour: number;
   progress: number | null;
   cutaway?: number;
-  layer?: "clay" | "heights" | "figure";
-  initialView?: ViewName | "fly";
+  /** Draw the Vastu compass (eight zones, turned to true north) on the ground. */
+  vastu?: boolean;
+  layer?: "clay" | "heights" | "figure" | "photo";
+  /** "orbit": settle on the house, then circle it slowly and keep circling (dashboard, site overview). */
+  initialView?: ViewName | "fly" | "orbit";
   /** How to draw the street around the plot (see Place.street). */
   street?: "osm" | "pattern";
   /** false: camera is driven by the page (no orbit, wheel or touch capture). */
@@ -67,6 +72,8 @@ export const TwinCanvas = forwardRef<TwinHandle, TwinProps>(function TwinCanvas(
     view: (v) => scene.current?.view(v),
     flyIn: () => scene.current?.flyIn(),
     dive: (l, r) => scene.current?.dive(l, r),
+    outlook: (n) => scene.current?.outlook(n),
+    spin360: (m, o) => scene.current?.spin360(m, o),
     snapshot: () => scene.current?.snapshot() ?? null,
     stills: (n, w, o) => scene.current?.stills(n, w, o) ?? {},
     totalMonths: () => scene.current?.totalMonths() ?? 8,
@@ -101,7 +108,10 @@ export const TwinCanvas = forwardRef<TwinHandle, TwinProps>(function TwinCanvas(
     if (!s || !osm) return;
     s.setContext(measure, osm, proposal, pin, { street, roadW: proposal.roadWidthM });
     if (initialView === "fly") s.flyIn();
-    else s.view(initialView ?? "aerial", 2.2);
+    else if (initialView === "orbit") {
+      s.view("hero", 0.01);
+      window.setTimeout(() => scene.current?.spin360("orbit", { loop: true, dur: 36 }), 400);
+    } else s.view(initialView ?? "aerial", 2.2);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctxKey]);
 
@@ -130,6 +140,11 @@ export const TwinCanvas = forwardRef<TwinHandle, TwinProps>(function TwinCanvas(
     if (setbacks) s.showSetbacks(proposal, setbacks);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(envelope), JSON.stringify(setbacks), JSON.stringify(proposal.setbacks), proposal.plotWidthM, proposal.plotDepthM, ctxKey]);
+
+  useEffect(() => {
+    scene.current?.setVastu(!!props.vastu);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.vastu, ctxKey]);
 
   useEffect(() => {
     scene.current?.setExistingVisible(existing);

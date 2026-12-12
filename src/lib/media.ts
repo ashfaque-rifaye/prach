@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { MEDIA_FILES } from "./mediaManifest";
 
 /**
  * Optional AI-illustration assets generated with Google Flow (Nano Banana 2.1
@@ -28,17 +29,11 @@ export const VIEWS_MEDIA: Record<ViewKey, { sanctioned: string; built: string; l
   rear: { sanctioned: "/media/views/sanctioned-rear.jpg", built: "/media/views/built-rear.jpg", label: "Rear" },
 };
 
-const cache = new Map<string, Promise<boolean>>();
+const known = new Set(MEDIA_FILES);
 
+/** Whether an optional picture was shipped (from the build's file list; no network probe). */
 function exists(url: string) {
-  let p = cache.get(url);
-  if (!p) {
-    p = fetch(url, { method: "HEAD" })
-      .then((r) => r.ok)
-      .catch(() => false);
-    cache.set(url, p);
-  }
-  return p;
+  return Promise.resolve(known.has(url.split("?")[0]));
 }
 
 /** True once every listed asset is confirmed present. */

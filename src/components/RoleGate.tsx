@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { Icon3D, Logo } from "./Icon3D";
 import { DEMO_USERS, signIn, useSession, type Role } from "@/lib/auth/session";
@@ -15,7 +15,12 @@ import { DEMO_USERS, signIn, useSession, type Role } from "@/lib/auth/session";
 export function RoleGate({ role, children }: { role: Role; children: React.ReactNode }) {
   const s = useSession();
   const path = usePathname();
+  const router = useRouter();
   const [demo, setDemo] = useState(false);
+  useEffect(() => {
+    // a new account finishes onboarding before it reaches a desk
+    if (s && s.role === role && s.onboarded === false) router.replace(`/welcome?next=${encodeURIComponent(path + window.location.search)}`);
+  }, [s, role, router, path]);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const isDemo = q.has("demo") || !!(window as unknown as { __prachDemo?: boolean }).__prachDemo;
@@ -27,7 +32,7 @@ export function RoleGate({ role, children }: { role: Role; children: React.React
   }, [s, role]);
 
   if (s === undefined) return null;
-  if (s && s.role === role) return <>{children}</>;
+  if (s && s.role === role) return s.onboarded === false ? null : <>{children}</>;
   if (demo) return null;
   const next = typeof window !== "undefined" ? path + window.location.search : path;
   const other = s && s.role !== role;
@@ -45,8 +50,12 @@ export function RoleGate({ role, children }: { role: Role; children: React.React
           {other ? `You're signed in as ${s?.name} (${s?.role === "officer" ? "officer" : "applicant"}). This desk is for ${role === "officer" ? "building officers" : "owners and architects"}.` : `Log in as ${role === "officer" ? "a building officer" : "an owner or architect"} to continue.`}
         </p>
         <Link href={`/login?role=${role}&next=${encodeURIComponent(next)}`} className="p-btn p-btn-primary mt-6 h-12 w-full text-[14px]">
-          Log in as {DEMO_USERS[role].name.split(" ").slice(0, 2).join(" ")} <ArrowRight size={15} />
+          Log in <ArrowRight size={15} />
         </Link>
+        <Link href={`/login?mode=signup&role=${role}&next=${encodeURIComponent(next)}`} className="p-btn mt-2.5 h-12 w-full bg-white/80 text-[14px] ring-1 ring-black/10">
+          Create an account
+        </Link>
+        <p className="mt-3 text-[12px] text-[var(--p-muted)]">Demo: log in as {DEMO_USERS[role].name} with the demo number.</p>
         <Link href="/" className="mt-3 block text-[13px] text-[var(--p-muted)]">
           Back to home
         </Link>
