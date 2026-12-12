@@ -79,9 +79,12 @@ export function Real3D({ plot, building, heightM, bearing, label }: { plot: LatL
         m.append(mass);
         // slow orbit
         let h = (bearing + 200) % 360;
+        // A handle for scripted camera moves (demo recordings set __prachCamHold to steer it themselves).
+        const w = window as unknown as { __prachReal3D?: HTMLElement; __prachCamHold?: boolean };
+        w.__prachReal3D = m;
         const spin = () => {
           h = (h + 0.06) % 360;
-          (m as unknown as { heading: number }).heading = h;
+          if (!w.__prachCamHold) (m as unknown as { heading: number }).heading = h;
           raf = requestAnimationFrame(spin);
         };
         const stop = () => cancelAnimationFrame(raf);
