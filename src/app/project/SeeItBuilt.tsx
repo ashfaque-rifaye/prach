@@ -31,15 +31,22 @@ export function useSeeItBuilt(placeId: string | null) {
 export function SeeItBuilt({ twin, placeId, area, coords, onClose }: { twin: RefObject<TwinHandle | null>; placeId: string; area: string; coords: string; onClose: () => void }) {
   const [angle, setAngle] = useState(0);
   const [phase, setPhase] = useState<"read" | "reveal" | "done">("read");
-  const [still, setStill] = useState<string>("");
+  const [still, setStill] = useState<string>(() => ANGLES[0].plate?.(placeId) ?? "");
   const a = ANGLES[angle];
+
+  // A new angle (or plot) starts again at "read". Reset while rendering, not inside the effect.
+  // Keep the last frame on screen until the new one is ready, so switching angles never flashes dark.
+  const shot = `${angle}|${placeId}`;
+  const [shown, setShown] = useState(shot);
+  if (shown !== shot) {
+    setShown(shot);
+    setPhase("read");
+    if (a.plate) setStill(a.plate(placeId));
+  }
 
   useEffect(() => {
     let stop = false;
     const timers: number[] = [];
-    setPhase("read");
-    // keep the last frame on screen until the new one is ready, so switching angles never flashes dark
-    if (a.plate) setStill(a.plate(placeId));
     if (!a.plate) {
       twin.current?.view(a.view);
       const t = window.setTimeout(() => {

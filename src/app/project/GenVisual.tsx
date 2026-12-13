@@ -83,19 +83,18 @@ function Bars({ items, unit }: { items: NonNullable<VisualSpec["items"]>; unit?:
 
 function Split({ items, unit }: { items: NonNullable<VisualSpec["items"]>; unit?: string }) {
   const total = items.reduce((s, i) => s + Math.max(0, i.value ?? 0), 0) || 1;
-  let a = 0;
+  // each slice's share, and where it starts (the sum of the shares before it), worked out before render
+  const share = items.map((it) => Math.max(0, it.value ?? 0) / total);
+  const start = share.map((_, i) => share.slice(0, i).reduce((s, f) => s + f, 0));
   const R = 34,
     C = 2 * Math.PI * R;
   return (
     <div className="flex items-center gap-3">
       <svg viewBox="0 0 90 90" className="size-[88px] shrink-0 -rotate-90">
         <circle cx="45" cy="45" r={R} fill="none" stroke="var(--p-sunk)" strokeWidth="14" />
-        {items.map((it, i) => {
-          const f = Math.max(0, it.value ?? 0) / total;
-          const el = <motion.circle key={i} cx="45" cy="45" r={R} fill="none" stroke={PALETTE[i % PALETTE.length]} strokeWidth="14" strokeDasharray={`${f * C} ${C}`} strokeDashoffset={-a * C} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.1 }} />;
-          a += f;
-          return el;
-        })}
+        {items.map((_, i) => (
+          <motion.circle key={i} cx="45" cy="45" r={R} fill="none" stroke={PALETTE[i % PALETTE.length]} strokeWidth="14" strokeDasharray={`${share[i] * C} ${C}`} strokeDashoffset={-start[i] * C} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.1 }} />
+        ))}
       </svg>
       <ul className="min-w-0 space-y-1 text-[11.5px]">
         {items.map((it, i) => (

@@ -19,7 +19,7 @@ export interface Cue {
 }
 
 export const CUES: Cue[] = [
-  { step: "frame", target: "steps", icon: "logo", title: "Seven steps, address to permit", body: "Pin, frame, read the site, plan, see it in 3D, check every rule, file. A sample plot is already loaded so you can try each one; at the end you start your own." },
+  { step: "frame", target: "steps", icon: "logo", title: "Seven steps to the permit, then After the permit", body: "Pin, frame, read the site, plan, see it in 3D, check every rule, file. Then five checks keep the build to the approved plan. A sample plot is already loaded so you can try each one; at the end you start your own." },
   { step: "frame", target: "map", icon: "frame", title: "This orange frame is the plot", body: "It sits on the pin you dropped. Drag a white corner onto a boundary stone, or drag inside the frame to slide it. It will not fold or collapse." },
   { step: "frame", target: "area", icon: "frame", title: "Area updates as you move it", body: "Side lengths and area in sq ft, sq m, grounds and cents. Type the dimensions from the land record (patta / khasra map) if you have them." },
   { step: "frame", target: "geo", icon: "pin", title: "Every corner is geo-referenced", body: "Latitude and longitude for the pin, the centre and all four corners, ready for the survey sketch." },

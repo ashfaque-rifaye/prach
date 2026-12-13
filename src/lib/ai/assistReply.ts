@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /** What Ask Prach's model may do in the app, and how its reply is read. */
 export const Action = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("go"), step: z.enum(["pin", "frame", "site", "plan", "twin", "rules", "submit"]) }),
+  z.object({ type: z.literal("go"), step: z.enum(["pin", "frame", "site", "plan", "twin", "rules", "submit", "build"]) }),
   z.object({
     type: z.literal("brief"),
     bhk: z.number().int().min(1).max(3).optional(),

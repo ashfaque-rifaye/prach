@@ -1,4 +1,5 @@
 import type { CaptureSlot, Inspection, ModelVerdict, Permit, Photo } from "./types";
+import { PROPOSER_MODEL, VERIFIER_MODEL } from "./models";
 
 /**
  * Demo data. Everything here is SYNTHETIC and labelled as such in the UI: an
@@ -100,7 +101,7 @@ export function demoPhotos(): Photo[] {
 
 export const DEMO_VERDICTS: { proposer: ModelVerdict; verifier: ModelVerdict } = {
   proposer: {
-    model: "claude-fable-5-2",
+    model: PROPOSER_MODEL,
     storeys: 3,
     stilt: "none",
     groundFloorUse: "commercial",
@@ -116,7 +117,7 @@ export const DEMO_VERDICTS: { proposer: ModelVerdict; verifier: ModelVerdict } =
     latencyMs: 6120,
   },
   verifier: {
-    model: "claude-opus-5-5",
+    model: VERIFIER_MODEL,
     storeys: 3,
     stilt: "none",
     groundFloorUse: "commercial",

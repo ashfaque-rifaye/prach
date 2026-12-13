@@ -13,12 +13,16 @@ import type { LatLng } from "@/lib/site/geo";
  * boundary is drawn on the ground. The camera orbits slowly.
  */
 const groundCache = new Map<string, number>();
+/** Indore sits about 553 m up; used when the elevation service is slow or offline around the city. */
+const INDORE_GROUND_M = 553;
+const nearIndore = (c: LatLng) => Math.abs(c.lat - 22.75) < 0.6 && Math.abs(c.lng - 75.89) < 0.6;
 /** Ground height above sea level, from Open-Meteo's free elevation service (no key). */
 async function groundAt(c: LatLng): Promise<number> {
   const k = `${c.lat.toFixed(4)},${c.lng.toFixed(4)}`;
   if (groundCache.has(k)) return groundCache.get(k)!;
   try {
-    const r = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${c.lat.toFixed(5)}&longitude=${c.lng.toFixed(5)}`);
+    // never hold the 3D view hostage to a slow lookup
+    const r = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${c.lat.toFixed(5)}&longitude=${c.lng.toFixed(5)}`, { signal: AbortSignal.timeout(2500) });
     const j = (await r.json()) as { elevation?: number[] };
     const e = j.elevation?.[0];
     if (typeof e === "number" && Number.isFinite(e)) {
@@ -26,9 +30,10 @@ async function groundAt(c: LatLng): Promise<number> {
       return e;
     }
   } catch {
-    /* offline: fall back to sea level */
+    /* slow or offline: fall back below */
   }
-  return 0;
+  // Indore's known height keeps the camera above the rooftops; elsewhere fall back to sea level
+  return nearIndore(c) ? INDORE_GROUND_M : 0;
 }
 
 export function Real3D({ plot, building, heightM, bearing, label }: { plot: LatLng[]; building: LatLng[]; heightM: number; bearing: number; label: string }) {

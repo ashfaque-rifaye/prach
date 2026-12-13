@@ -16,8 +16,8 @@ import { derive, type ProjectState } from "@/lib/project/project";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 const ORDER = ["pin", "frame", "site", "plan", "twin", "rules", "submit"] as const;
-const STEP_LABEL: Record<string, string> = { pin: "Pin", frame: "Frame", site: "Site", plan: "Plan", twin: "3D", rules: "Rules", submit: "File" };
-const STEP_URL: Record<string, string> = { pin: "pin", frame: "frame", site: "site", plan: "plan", twin: "3d", rules: "rules", submit: "approval" };
+const STEP_LABEL: Record<string, string> = { pin: "Pin", frame: "Frame", site: "Site", plan: "Plan", twin: "3D", rules: "Rules", submit: "File", build: "After the permit" };
+const STEP_URL: Record<string, string> = { pin: "pin", frame: "frame", site: "site", plan: "plan", twin: "3d", rules: "rules", submit: "approval", build: "after" };
 const STATUS: Record<FilingStatus, [string, string]> = {
   submitted: ["Submitted", "#6e5c4a"],
   "in-review": ["In scrutiny", "#2a6fd6"],
@@ -92,7 +92,8 @@ export default function Projects() {
   if (!s) return null;
   const first = s.name.replace(/^(Er|Ar|Dr)\.\s*/i, "").split(" ")[0];
   const pf = s.profile ?? {};
-  const stepIdx = draft ? Math.max(0, ORDER.indexOf(draft.step as (typeof ORDER)[number])) : -1;
+  // stage 8 ("build", after the permit) sits past the seven-step bar: show all seven as done.
+  const stepIdx = draft ? (draft.step === "build" ? ORDER.length : Math.max(0, ORDER.indexOf(draft.step as (typeof ORDER)[number]))) : -1;
   const checks = d?.feas.checks ?? [];
   const pass = checks.filter((c) => c.status === "pass").length;
   const fail = checks.filter((c) => c.status === "fail").length;

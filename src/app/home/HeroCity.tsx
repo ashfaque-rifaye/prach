@@ -15,7 +15,7 @@ import type { Sample } from "./useSample";
 /** Each scene has a verb, its own colour, and one word of the title lit in that colour. */
 const PHASES: { key: string; verb: string; title: string; hi: string; line: string; body: string; view: ViewName; c: [string, string] }[] = [
   { key: "street", verb: "Locate", title: "The client's street", hi: "street", line: "Traced from the satellite photo", body: "The real Vijay Nagar lane: the plot's 7.6 m frontage, the road and the row of neighbours, placed to scale.", view: "context", c: ["#0a9b8a", "#22c1e0"] },
-  { key: "build", verb: "Build", title: "Rising, month by month", hi: "month by month", line: "4D construction", body: "Footings, slabs, walls, finish: the build sequence played on the actual plot, seen from the road.", view: "hero", c: ["#f0581d", "#ffb020"] },
+  { key: "build", verb: "Build", title: "Built, stage by stage", hi: "stage by stage", line: "The build sequence", body: "Footings, slabs, walls, finish: the build sequence played on the actual plot, seen from the road.", view: "hero", c: ["#f0581d", "#ffb020"] },
   { key: "roof", verb: "Design", title: "Roof off, every room", hi: "every room", line: "Plan in 3D", body: "Each room on its real plot, to the centimetre, like an architect's model.", view: "top", c: ["#6d3df5", "#d14cf0"] },
   { key: "rules", verb: "Verify", title: "Every rule, pinned", hi: "pinned", line: "MP Bhumi Vikas Rules 2012", body: "Height, open spaces, FAR, ground coverage, airport clearance: what passes, what fails, and the fix.", view: "survey", c: ["#e0244f", "#ff7a3d"] },
 ];

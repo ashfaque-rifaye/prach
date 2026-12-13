@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { Icon3D, Logo } from "./Icon3D";
-import { DEMO_USERS, signIn, useSession, type Role } from "@/lib/auth/session";
+import { DEMO_USERS, pinSession, signIn, useSession, type Role } from "@/lib/auth/session";
 
 /**
  * Shows its children only to a signed-in user with the right role. The
@@ -20,6 +20,8 @@ export function RoleGate({ role, children }: { role: Role; children: React.React
   useEffect(() => {
     // a new account finishes onboarding before it reaches a desk
     if (s && s.role === role && s.onboarded === false) router.replace(`/welcome?next=${encodeURIComponent(path + window.location.search)}`);
+    // once in, this tab keeps its own sign-in: signing in on another desk in another tab won't flip it
+    if (s && s.role === role) pinSession();
   }, [s, role, router, path]);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);

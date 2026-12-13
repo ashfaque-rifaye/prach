@@ -6,10 +6,13 @@ export const HAIKU = "claude-haiku-5-5";
 export const SONNET = "claude-sonnet-5-5";
 export type ClaudeModel = typeof HAIKU | typeof SONNET;
 
-export const claudeReady = () => !!process.env.ANTHROPIC_API_KEY && process.env.PRACH_AI === "on";
+/** The Anthropic key: ANTHROPIC_API_KEY_ASH wins when set (local), else ANTHROPIC_API_KEY (Vercel). */
+export const anthropicKey = () => process.env.ANTHROPIC_API_KEY_ASH || process.env.ANTHROPIC_API_KEY || undefined;
+
+export const claudeReady = () => !!anthropicKey() && process.env.PRACH_AI === "on";
 
 let client: Anthropic | null = null;
-const get = () => (client ??= new Anthropic());
+const get = () => (client ??= new Anthropic({ apiKey: anthropicKey() }));
 
 export async function claudeText(opts: {
   model: ClaudeModel;

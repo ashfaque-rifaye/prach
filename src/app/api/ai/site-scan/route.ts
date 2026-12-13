@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
@@ -22,7 +23,31 @@ const P = z.object({ lat: z.number().min(-85).max(85), lng: z.number().min(-180)
 const Body = z.object({ corners: z.array(P).length(4) });
 const SIZE = 640;
 const Z = 18;
+// Saved scans ship in the project folder; on Vercel that folder is read-only, so new ones go to /tmp.
 const CACHE = path.join(process.cwd(), ".ai-usage", "scan-cache");
+const TMP_CACHE = path.join(os.tmpdir(), "prach-scan-cache");
+const WRITE_CACHE = process.env.VERCEL ? TMP_CACHE : CACHE;
+
+function readCache(name: string): Buffer | null {
+  for (const dir of [CACHE, TMP_CACHE]) {
+    try {
+      const f = path.join(dir, name);
+      if (fs.existsSync(f)) return fs.readFileSync(f);
+    } catch {
+      /* unreadable: try the next place */
+    }
+  }
+  return null;
+}
+
+function writeCache(name: string, body: string) {
+  try {
+    fs.mkdirSync(WRITE_CACHE, { recursive: true });
+    fs.writeFileSync(path.join(WRITE_CACHE, name), body);
+  } catch {
+    /* a cache that can't be saved must never cost the answer */
+  }
+}
 
 const world = (lat: number, lng: number, zoom: number) => {
   const n = 256 * 2 ** zoom;
@@ -102,8 +127,9 @@ export async function POST(req: Request) {
   const { corners } = parsed.data;
   const c = { lat: corners.reduce((s, p) => s + p.lat, 0) / 4, lng: corners.reduce((s, p) => s + p.lng, 0) / 4 };
   const id = createHash("sha1").update(`v2|${c.lat.toFixed(5)},${c.lng.toFixed(5)}`).digest("hex").slice(0, 16);
-  const file = path.join(CACHE, `${id}.json`);
-  if (fs.existsSync(file)) return new Response(fs.readFileSync(file), { headers: { "content-type": "application/json" } });
+  const name = `${id}.json`;
+  const cached = readCache(name);
+  if (cached) return new Response(new Uint8Array(cached), { headers: { "content-type": "application/json" } });
   if (!vertexReady() && !studioReady()) return Response.json({ error: "AI is switched off" }, { status: 503 });
   try {
     const img = await image(c, corners);
@@ -129,8 +155,7 @@ summary: one sentence on the neighbourhood (density, roads, open land). Plain la
     const a = Answer.safeParse(parseJson(r.text));
     if (!a.success) return Response.json({ error: "The AI's answer was unclear." }, { status: 422 });
     const body = JSON.stringify({ ...a.data, model: r.model, source: img.source, image: `data:${img.mime};base64,${img.buf.toString("base64")}`, mpp });
-    fs.mkdirSync(CACHE, { recursive: true });
-    fs.writeFileSync(file, body);
+    writeCache(name, body);
     return new Response(body, { headers: { "content-type": "application/json" } });
   } catch (e) {
     if (e instanceof BudgetError) return Response.json({ error: e.message }, { status: 402 });

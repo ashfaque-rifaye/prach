@@ -12,6 +12,7 @@ import type { ModelVerdict } from "../types";
 import { PROPOSER_MODEL, VERIFIER_FALLBACK_MODEL, VERIFIER_MODEL } from "../models";
 import { BudgetError, guard, record } from "../ai/meter";
 import { gemini, parseJson, studioReady, vertexReady } from "../ai/gemini";
+import { anthropicKey } from "../ai/claude";
 
 export { PROPOSER_MODEL, VERIFIER_MODEL };
 
@@ -163,7 +164,8 @@ export function abstained(model: string, reason: string, latencyMs = 0): ModelVe
 }
 
 export async function analyzeFacades(photos: IncomingPhoto[]) {
-  const client = new Anthropic();
+  // same key order as claudeReady(), so "ready" and the real call agree
+  const client = new Anthropic({ apiKey: anthropicKey() });
   const why = (err: unknown) =>
     err instanceof BudgetError
       ? err.message

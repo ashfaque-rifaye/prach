@@ -29,6 +29,7 @@ const HINT: Record<string, string> = {
   twin: "Pick a floor on the left to lift the roof off.",
   rules: "Say fix everything, and I'll apply every safe fix.",
   submit: "Sign and file. I'll track the officer's review for you.",
+  build: "Five checks keep the house to its permit. AI flags, a person decides.",
 };
 
 /** What the guide says aloud when you arrive on a step, with voice guidance on. */
@@ -39,9 +40,10 @@ const TALK: Record<string, string> = {
   plan: "Tell me who will live here, like 'three BHK, two floors', and I'll redraw the layouts. Say 'next' for 3D.",
   twin: "This is your house on its street. Say 'top view' or 'front view', or 'next' to check the rules.",
   rules: "Every rule is checked. Say 'fix everything' and I'll apply each safe fix. Then 'next' to file.",
-  submit: "Last step: documents, signature and filing. I'll track the officer's review for you.",
+  submit: "Last step to the permit: documents, signature and filing. I'll track the officer's review. Say 'next' for after the permit.",
+  build: "After the permit, five checks: the owner's stage photos, Sky watch, City eyes, an AR ghost scan at completion, and the utility gate. AI flags drift; a person decides.",
 };
-const ORDER = ["pin", "frame", "site", "plan", "twin", "rules", "submit"] as const;
+const ORDER = ["pin", "frame", "site", "plan", "twin", "rules", "submit", "build"] as const;
 
 /**
  * Intent from plain words, so the guide can act even when the AI is off or
@@ -60,6 +62,8 @@ export function localIntent(text: string, step: string): AgentAction[] {
     [/\b(plan|layout|floor plan)\b/, "plan"],
     [/\b(3d|twin|model)\b/, "twin"],
     [/\b(rules?|check)\b/, "rules"],
+    // before "permit", so "after the permit" lands on stage 8, not on filing
+    [/\b(after (the )?permit|stage (8|eight)|monitor(ing)? (the )?construction)\b/, "build"],
     [/\b(submit|file|approval|permit)\b/, "submit"],
   ];
   if (!out.length && /\b(open|go to|show|take me|jump)\b/.test(t)) for (const [re, st] of steps) if (re.test(t)) {
@@ -93,7 +97,7 @@ export type AgentAction = { type: string; [k: string]: unknown };
 
 const describe = (a: AgentAction) =>
   a.type === "go"
-    ? `Opened ${({ pin: "Pin", frame: "Frame", site: "Site", plan: "Plan", twin: "3D", rules: "Rules", submit: "Approval" } as Record<string, string>)[String(a.step)] ?? String(a.step)}`
+    ? `Opened ${({ pin: "Pin", frame: "Frame", site: "Site", plan: "Plan", twin: "3D", rules: "Rules", submit: "Approval", build: "After the permit" } as Record<string, string>)[String(a.step)] ?? String(a.step)}`
     : a.type === "brief"
       ? `Brief: ${[a.bhk && `${a.bhk} BHK`, a.unitsPerFloor && `${a.unitsPerFloor === 2 ? "two flats" : "one home"} per floor`, a.storeys && `${a.storeys} floors`, a.stilt !== undefined && (a.stilt ? "stilt parking" : "home on ground")].filter(Boolean).join(", ")}`
       : a.type === "plan"

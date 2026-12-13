@@ -11,6 +11,10 @@ describe("readReply", () => {
     expect(r?.answer).toBe('I picked option B and "grew" the bedroom.');
     expect(r?.actions).toEqual([{ type: "plan", option: "B" }, { type: "room", op: "resize", room: "Living", width: 4.5 }]);
   });
+  it("accepts a move to stage 8, after the permit", () => {
+    const r = readReply('{"answer":"Opening after the permit.","actions":[{"type":"go","step":"build"}]}');
+    expect(r?.actions).toEqual([{ type: "go", step: "build" }]);
+  });
   it("keeps plain prose", () => {
     expect(readReply("The fee is about 12,000 rupees.")).toEqual({ answer: "The fee is about 12,000 rupees.", actions: [] });
   });

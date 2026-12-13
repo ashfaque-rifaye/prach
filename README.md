@@ -18,13 +18,13 @@ Built for **BUILD 2036** (TiE Global Summit × Hack2skill) · Frontier: **The Ri
 ![Claude](https://img.shields.io/badge/Claude-Haiku%205.5%20·%20Sonnet%205.5-d97757)
 ![Gemini](https://img.shields.io/badge/Gemini-2.5%20Flash-4285f4?logo=googlegemini&logoColor=white)
 ![Google Maps Platform](https://img.shields.io/badge/Google%20Maps%20Platform-34a853?logo=googlemaps&logoColor=white)
-![Vitest](https://img.shields.io/badge/tests-41%20passing-6e9f18?logo=vitest&logoColor=white)
+![Vitest](https://img.shields.io/badge/tests-74%20passing-6e9f18?logo=vitest&logoColor=white)
 
 </div>
 
 <p align="center">
   <a href="#demo-video"><img src="docs/img/demo-thumbnail.jpg" width="880" alt="A frame from the Prach demo film: the homepage, with the caption for the narration" /></a><br/>
-  <sub>▶ <a href="#demo-video">Watch the 2:56 demo</a> (a real capture of the app, AI-upscaled to 4K, English subtitles)</sub>
+  <sub>▶ <a href="#demo-video">Watch the 2:59 demo</a> (a real capture of the app, English subtitles)</sub>
 </p>
 
 Prach walks one house from a street address to a signed permit. It pins the plot on the satellite photo, has Gemini check that the frame sits on the right plot, reads 100 m of the real street from OpenStreetMap, and drafts floor plans you can change by asking in plain words. Then it shows the house in 3D on its street and checks every Madhya Pradesh or Tamil Nadu rule with the clause it comes from. It reads the ownership papers and files with the right authority. The building officer opens the same file and signs the permit. **The AI proposes; the rule engine decides; a person signs.**
@@ -154,11 +154,11 @@ Names, khasra numbers and documents are fictional specimens; the application num
 | As-built photo survey | Claude Sonnet 5.5 + Gemini re-check | 1 + 1 | 4.9 s / 4.1 s | — | $0.011 | $0.011 |
 | Guide voice | Chirp 3 HD | 147 (147) | 1.2 s | 3.3 s | $0.0047 | $0.69 |
 | Site panel | Air Quality, Weather, Solar, Street View | 22 (22) | 0.3–1.6 s | 1.7 s | — | $0.075 |
-| **All jobs** | | **313 (306)** | | | | **$1.03 of the $2.00 cap** |
+| **All jobs** | | **313 (306)** | | | | **$1.03** (the cap is now $4.00) |
 
 The 7 failures were Gemini 2.5 Flash retired on AI Studio for new keys (three 404s, after which AI Studio moved to 3.1 Flash-Lite), one AI Studio overload (503), one Vertex rate limit (429), one Static Maps refusal (403) and one malformed speech request (400). Failed calls still cost nothing and are logged.
 
-**Tests:** `npm test` runs 41 unit tests in 3 files (rule tolerances, TN tables, the Indore development-plan table, planner, DXF round-trip, route and tracker, OSM site read). All pass.
+**Tests:** `npm test` runs 74 unit tests in 7 files (rule tolerances, TN tables, the Indore development-plan table, planner, DXF round-trip, route and tracker, OSM site read). All pass.
 
 **Not measured yet:** accuracy of the frame check, document check and as-built survey against a labelled set. There is no eval set in the repo; the numbers above are cost and latency only.
 
@@ -312,7 +312,7 @@ npm run dev
 **Tests and checks:**
 
 ```bash
-npm test          # 41 unit tests (Vitest)
+npm test          # 74 unit tests (Vitest)
 npx tsc --noEmit  # typecheck
 npm run lint
 ```
@@ -395,7 +395,7 @@ All routes are under `src/app/api/`. None returns secrets.
 
 ## How the demo was made
 
-<a id="demo-video"></a>**Demo video.** The 2:56 film (4K, English subtitles) and a 68-second cut are kept out of this repository on purpose: generated media does not go into git. Ask the team for the link.
+<a id="demo-video"></a>**Demo video.** The 2:59 film (1080p, English subtitles) and a 68-second cut are kept out of this repository on purpose: generated media does not go into git. Ask the team for the link.
 
 The film is a real capture of the app, not a screen recording:
 

@@ -65,15 +65,31 @@ export const DEMO_USERS: Record<Role, Omit<Session, "phone" | "at">> = {
 const KEY = "prach-session-v1";
 const EVT = "prach-session";
 
+/*
+ * Sessions are per tab, so the owner and the officer desk can run side by side
+ * (the stage demo uses two tabs). A sign-in is kept in this tab's sessionStorage
+ * and also in localStorage as "the last sign-in", which a new tab or a tab that
+ * never signed in falls back to.
+ */
+function tabRaw(): string | null {
+  try {
+    return sessionStorage.getItem(KEY);
+  } catch {
+    return null;
+  }
+}
+
 let cacheRaw: string | null | undefined;
 let cache: Session | null = null;
 
 export function getSession(): Session | null {
   if (typeof window === "undefined") return null;
-  let raw: string | null = null;
-  try {
-    raw = localStorage.getItem(KEY);
-  } catch {}
+  let raw: string | null = tabRaw();
+  if (raw === null) {
+    try {
+      raw = localStorage.getItem(KEY);
+    } catch {}
+  }
   if (raw === cacheRaw) return cache;
   cacheRaw = raw;
   try {
@@ -112,8 +128,12 @@ export function findAccount(phone: string): Session | null {
 }
 
 function setSession(s: Session) {
+  const raw = JSON.stringify(s);
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    sessionStorage.setItem(KEY, raw);
+  } catch {}
+  try {
+    localStorage.setItem(KEY, raw);
   } catch {}
   cacheRaw = undefined;
   window.dispatchEvent(new Event(EVT));
@@ -164,14 +184,30 @@ export function updateProfile(patch: Partial<Session> & { profile?: Profile }) {
 
 export function signOut() {
   try {
+    sessionStorage.removeItem(KEY);
+  } catch {}
+  try {
     localStorage.removeItem(KEY);
   } catch {}
   cacheRaw = undefined;
   window.dispatchEvent(new Event(EVT));
 }
 
+/**
+ * Make the session this tab is showing its own, so a sign-in in another tab
+ * cannot switch it (used once a desk has let this tab in).
+ */
+export function pinSession() {
+  if (typeof window === "undefined" || tabRaw() !== null) return;
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) sessionStorage.setItem(KEY, raw);
+  } catch {}
+}
+
 function subscribe(cb: () => void) {
-  const onStorage = (e: StorageEvent) => e.key === KEY && cb();
+  // Only a tab without its own sign-in follows sign-ins and sign-outs in other tabs.
+  const onStorage = (e: StorageEvent) => e.key === KEY && tabRaw() === null && cb();
   window.addEventListener("storage", onStorage);
   window.addEventListener(EVT, cb);
   return () => {
@@ -185,7 +221,7 @@ export function useSession(): Session | null | undefined {
   return useSyncExternalStore(subscribe, getSession, () => undefined);
 }
 
-/** A storage key that belongs to the signed-in user. */
+/** A storage key that belongs to the user signed in on this tab. */
 export function userKey(base: string): string {
   const s = getSession();
   return s ? `${base}:${s.id}` : base;
