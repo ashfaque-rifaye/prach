@@ -23,8 +23,8 @@ Built for **BUILD 2036** (TiE Global Summit × Hack2skill) · Frontier: **The Ri
 </div>
 
 <p align="center">
-  <a href="#demo-video"><img src="docs/img/demo-thumbnail.jpg" width="880" alt="A frame from the Prach demo film: the homepage, with the caption for the narration" /></a><br/>
-  <sub>▶ <a href="#demo-video">Watch the 2:59 demo</a> (a real capture of the app, English subtitles)</sub>
+  <a href="https://youtu.be/z8kOnoe92p8"><img src="docs/img/demo-thumbnail.jpg" width="880" alt="A frame from the Prach demo film: the homepage, with the caption for the narration" /></a><br/>
+  <sub>▶ <a href="https://youtu.be/z8kOnoe92p8">Watch the 2:59 demo on YouTube</a> (4K, a real capture of the app, English subtitles)</sub>
 </p>
 
 Prach walks one house from a street address to a signed permit. It pins the plot on the satellite photo, has Gemini check that the frame sits on the right plot, reads 100 m of the real street from OpenStreetMap, and drafts floor plans you can change by asking in plain words. Then it shows the house in 3D on its street and checks every Madhya Pradesh or Tamil Nadu rule with the clause it comes from. It reads the ownership papers and files with the right authority. The building officer opens the same file and signs the permit. **The AI proposes; the rule engine decides; a person signs.**
@@ -395,7 +395,7 @@ All routes are under `src/app/api/`. None returns secrets.
 
 ## How the demo was made
 
-<a id="demo-video"></a>**Demo video.** The 2:59 film (1080p, English subtitles) and a 68-second cut are kept out of this repository on purpose: generated media does not go into git. Ask the team for the link.
+<a id="demo-video"></a>**Demo video:** [youtu.be/z8kOnoe92p8](https://youtu.be/z8kOnoe92p8) (2:59, 4K, English subtitles). The video files are kept out of this repository on purpose: generated media does not go into git.
 
 The film is a real capture of the app, not a screen recording:
 
@@ -403,7 +403,7 @@ The film is a real capture of the app, not a screen recording:
 2. **Narration.** Lines are spoken by the app's own `/api/voice` (Chirp 3 HD, en-IN), a synthetic voice, and metered like any other call.
 3. **Edit.** Remotion 4 assembles the take. It adds click ripples with labels ("Click · Start a project") and key hints (↓, Home, Enter, typing), a short step chip, and one-line burned-in captions plus a one-line `.srt` track. The camera zooms only where there is something small to read. A gentle grade (slightly darker, more contrast, soft vignette) keeps the cream UI from glaring. Cuts land on the beat of the score, which ducks under the voice.
 4. **Added material.** Title, data and architecture scenes are code-drawn canvas animations. Two short b-roll clips (the family, the approved home) were generated with Google Flow (Veo 3.1). The music was generated with Flow Music. All of it is AI-generated, and none is shown as the product.
-5. **Upscale.** Real-ESRGAN (`realesr-animevideov3`, ×2) runs locally on the GPU, then the result is encoded to 4K H.264 in standard BT.709 video range with a light sharpen.
+5. **4K render.** Remotion renders every frame at 3840×2160. Captured takes are read frame-exactly, and where a take is sped up by a non-whole factor the two nearest frames are blended, so motion stays smooth instead of stepping. The 1080p title and data scenes are upscaled locally with Lanczos before the render. Output is H.264, loudness normalised to −14 LUFS.
 
 ## Notes
 
